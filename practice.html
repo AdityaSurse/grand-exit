@@ -31,13 +31,24 @@
         <div class="cam-bar" id="cam-bar">
           <button type="button" id="cam-toggle" aria-pressed="false">Use webcam</button>
           <select id="cam-select" aria-label="Select camera" hidden></select>
+          <button type="button" id="cam-capture" hidden>Capture room</button>
+          <button type="button" id="cam-clear" hidden>Clear room</button>
+          <label class="cam-slider" id="vanish-wrap" hidden>
+            Vanish
+            <input type="range" id="vanish-slider" min="0" max="100" value="0" />
+            <span id="vanish-val">0%</span>
+          </label>
           <button type="button" id="cam-mute" aria-pressed="false" hidden>Mute video</button>
           <button type="button" id="cam-stop" hidden>Stop camera</button>
-          <label class="cam-chk" id="dbg-wrap" hidden><input type="checkbox" id="dbg-landmarks" checked /> Landmarks</label>
-          <label class="cam-chk" id="mask-wrap" hidden><input type="checkbox" id="dbg-mask" checked /> Mask</label>
+          <label class="cam-chk" id="dbg-wrap" hidden><input type="checkbox" id="dbg-landmarks" /> Landmarks</label>
+          <label class="cam-chk" id="mask-wrap" hidden><input type="checkbox" id="dbg-mask" /> Mask</label>
           <label class="cam-chk" id="hud-wrap" hidden><input type="checkbox" id="dbg-hud" checked /> HUD</label>
           <span class="cam-stats" id="cam-stats" hidden></span>
           <span class="cam-err" id="cam-err" role="alert" hidden></span>
+        </div>
+        <div class="cam-warn" id="cam-warn" role="status" hidden>
+          <span id="cam-warn-text"></span>
+          <button type="button" id="cam-retake">Retake room</button>
         </div>
       </div>
       <aside id="panel"></aside>

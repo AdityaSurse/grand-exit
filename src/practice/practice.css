@@ -15,6 +15,12 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
 .cam-stats{color:#c9cad1;font-variant-numeric:tabular-nums;margin-left:auto}
 .cam-chk{display:inline-flex;align-items:center;gap:5px;color:#e5e6ec;font-weight:600;cursor:pointer;user-select:none}
 .cam-chk input{accent-color:#ffd400;margin:0;cursor:pointer}
+.cam-slider{display:inline-flex;align-items:center;gap:8px;color:#f4f2ee;font-weight:700;background:#2a2b30;border:1px solid #44464e;border-radius:6px;padding:5px 10px}
+.cam-slider input{width:110px;accent-color:#ffd400;margin:0;cursor:pointer}
+.cam-slider span{min-width:34px;text-align:right;font-variant-numeric:tabular-nums;color:#ffd400}
+.cam-warn{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding:8px 12px;border-radius:6px;background:rgba(255,212,0,.14);border:1px solid #ffd400;color:#ffd400;font-size:13px;font-weight:600}
+.cam-warn button{font:700 12px/1 "Familjen Grotesk",system-ui,sans-serif;background:#ffd400;color:#14110f;border:0;border-radius:4px;padding:7px 10px;cursor:pointer;flex:none}
+.cam-warn[hidden]{display:none}
 .cam-err{color:#ff8a80;font-weight:600}
 .tag{position:absolute;left:14px;bottom:12px;font-weight:600;background:rgba(20,17,15,.72);padding:3px 10px;border-radius:6px;font-size:14px}
 .say{position:absolute;left:50%;top:18px;translate:-50% 0;background:#14110f;color:#ffd400;font-weight:700;padding:9px 18px;transform:skewX(-10deg);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}

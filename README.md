@@ -386,7 +386,7 @@ x-frame-options: SAMEORIGIN
 | **2** | **Scaffold and UI kit** | Vite + TypeScript MV3 setup, local asset pipeline (WASM/models/fonts), and `ui-kit/` design reference | **Done** |
 | **3** | **Camera swap** | Page-world `getUserMedia` bridge feeding a processed `Canvas` `MediaStream` into Google Meet | **Done** |
 | **4** | **Tracking** | Local `@mediapipe/tasks-vision` integration for hands, face, and person segmentation with smoothing | **Done** |
-| **5** | **Clean room and vanish** | Empty-chair background plate capture, feathering mask, vanish state, and reappear transition | Planned |
+| **5** | **Clean room and vanish** | Empty-chair background plate capture, feathering mask, vanish state, and reappear transition | **Done** |
 | **6** | **Gesture engine** | Pose & motion recognizers, hold-to-charge meter, debouncing, cooldowns, and state machine | Planned |
 | **7** | **Effects and Ash snap** | Shared Canvas 2D compositor, particle pool, audio/timing hooks, and complete *Ash snap* vertical slice | Planned |
 | **8** | **Heroes** | Build all 8 hero powers (`optic`, `portal`, `fade`, `slash`, `strike`, `rings`, `yank`, `blast`) | Planned |

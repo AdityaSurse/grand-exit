@@ -1,6 +1,12 @@
 import '../ui/panel.css';
 import './practice.css';
 
+import {
+  DEFAULT_SAMPLE_COUNT,
+  DriftMonitor,
+  RoomPlate,
+  RoomVanisher
+} from '../background';
 import { wrapVideoStream, type PipelineStats, type WrappedStream } from '../camera';
 import {
   createTrackerBridge,
@@ -203,10 +209,7 @@ const back = (): void => {
 
 const capture = (): void => {
   if (webcamMode) {
-    say('Room capture connects with tracking in Phase 5');
-    setTimeout(() => {
-      if (webcamMode) say('');
-    }, 2200);
+    startRoomCapture();
     return;
   }
   if (state === 'firing' || state === 'capture') return;
@@ -326,6 +329,11 @@ for (const [id, k] of lists) {
 const camVideo = $<HTMLVideoElement>('cam');
 const camToggle = $<HTMLButtonElement>('cam-toggle');
 const camSelect = $<HTMLSelectElement>('cam-select');
+const camCapture = $<HTMLButtonElement>('cam-capture');
+const camClear = $<HTMLButtonElement>('cam-clear');
+const vanishWrap = $('vanish-wrap');
+const vanishSlider = $<HTMLInputElement>('vanish-slider');
+const vanishVal = $('vanish-val');
 const camMute = $<HTMLButtonElement>('cam-mute');
 const camStop = $<HTMLButtonElement>('cam-stop');
 const dbgWrap = $('dbg-wrap');
@@ -335,7 +343,14 @@ const dbgLandmarks = $<HTMLInputElement>('dbg-landmarks');
 const dbgMask = $<HTMLInputElement>('dbg-mask');
 const dbgHud = $<HTMLInputElement>('dbg-hud');
 const camStats = $('cam-stats');
+const camWarn = $('cam-warn');
+const camWarnText = $('cam-warn-text');
+const camRetake = $<HTMLButtonElement>('cam-retake');
 const camErr = $('cam-err');
+
+const roomPlate = new RoomPlate();
+const roomVanisher = new RoomVanisher();
+const driftMonitor = new DriftMonitor();
 
 let webcamMode = false;
 let activeWrapped: WrappedStream | null = null;
@@ -344,10 +359,14 @@ let latestTracking: TrackingResult | null = null;
 let latestMask: ImageBitmap | null = null;
 let trackerStatus = 'loading';
 let lastStatsUpdate = 0;
+let lastDriftAt = 0;
+let flashUntil = 0;
+let vanishAmount = 0;
 
 const formatStats = (st: PipelineStats): string => {
   const trk = latestTracking ? `${latestTracking.timing.fps.toFixed(1)} trk` : trackerStatus;
-  return `${st.driver} · ${st.width}×${st.height} · ${st.frames}f · ${trk}`;
+  const plateTag = roomPlate.hasPlate() ? ' · room saved' : '';
+  return `${st.driver} · ${st.width}×${st.height} · ${st.frames}f · ${trk}${plateTag}`;
 };
 
 const showCamError = (msg: string): void => {
@@ -355,10 +374,84 @@ const showCamError = (msg: string): void => {
   camErr.textContent = msg;
 };
 
+const setDriftWarning = (warning: string | null): void => {
+  camWarn.hidden = !warning;
+  camWarnText.textContent = warning ?? '';
+};
+
 const setDebugControlsVisible = (show: boolean): void => {
   dbgWrap.hidden = !show;
   maskWrap.hidden = !show;
   hudWrap.hidden = !show;
+};
+
+const syncRoomControls = (): void => {
+  const hasPlate = roomPlate.hasPlate();
+  camCapture.hidden = !webcamMode;
+  camCapture.textContent = hasPlate ? 'Retake room' : 'Capture room';
+  camClear.hidden = !webcamMode || !hasPlate;
+  vanishWrap.hidden = !webcamMode || !hasPlate;
+  if (!hasPlate) {
+    vanishAmount = 0;
+    vanishSlider.value = '0';
+    vanishVal.textContent = '0%';
+    setDriftWarning(null);
+  }
+};
+
+const startRoomCapture = (): void => {
+  if (!webcamMode || state === 'capture') return;
+  showCamError('');
+  setDriftWarning(null);
+  state = 'capture';
+  panel.mode('capture');
+  vanishAmount = 0;
+  vanishSlider.value = '0';
+  vanishVal.textContent = '0%';
+
+  const cnt = $('count');
+  say('Step out of frame so we can save the empty room');
+
+  roomPlate.startCapture({
+    countdownSeconds: 3,
+    sampleCount: DEFAULT_SAMPLE_COUNT,
+    onCountdown: (remaining) => {
+      if (remaining > 0) {
+        cnt.hidden = false;
+        cnt.textContent = String(remaining);
+      } else {
+        cnt.hidden = true;
+        say(`Hold still — saving room (0/${DEFAULT_SAMPLE_COUNT})…`);
+      }
+    },
+    onProgress: (collected, total) => {
+      say(`Saving empty room (${collected}/${total})…`);
+    },
+    onSaved: () => {
+      cnt.hidden = true;
+      state = 'here';
+      panel.mode('ready');
+      driftMonitor.reset();
+      lastDriftAt = 0;
+      flashUntil = performance.now() + 180;
+      say('Room saved');
+      syncRoomControls();
+      setTimeout(() => {
+        if (state === 'here' && $('say').textContent === 'Room saved') say('');
+      }, 1500);
+    },
+    onRejected: (reason) => {
+      cnt.hidden = true;
+      state = 'here';
+      panel.mode('ready');
+      say(reason);
+      showCamError(reason);
+      syncRoomControls();
+      setTimeout(() => {
+        if (state === 'here' && $('say').textContent === reason) say('');
+      }, 4200);
+    }
+  });
 };
 
 const disposeTracker = (): void => {
@@ -442,6 +535,10 @@ const stopWebcam = (): void => {
   camStop.hidden = true;
   setDebugControlsVisible(false);
   camStats.hidden = true;
+  roomPlate.clear();
+  driftMonitor.reset();
+  syncRoomControls();
+  $('count').hidden = true;
   disposeTracker();
   say('');
   still();
@@ -482,7 +579,40 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
       onFrame: (source, width, height, timestampMs) => {
         bridge.submitFrame(source, timestampMs, width, height);
       },
-      drawOverlay: (ctx, width, height) => {
+      renderFrame: (ctx, source, width, height, timestampMs) => {
+        if (roomPlate.getState() === 'sampling') {
+          roomPlate.ingestFrame(source, width, height, latestTracking, latestMask);
+        }
+
+        const plateCanvas = roomPlate.getCanvas();
+        const plateRef = roomPlate.getReference();
+
+        if (plateCanvas && plateRef) {
+          if (timestampMs - lastDriftAt >= 650) {
+            lastDriftAt = timestampMs;
+            const drift = driftMonitor.update(source, plateRef, latestMask);
+            setDriftWarning(drift.warning);
+          }
+          const gains = driftMonitor.getStatus();
+          roomVanisher.vanish(
+            ctx,
+            source,
+            plateCanvas,
+            latestMask,
+            vanishAmount,
+            width,
+            height,
+            gains
+          );
+        } else {
+          ctx.drawImage(source, 0, 0, width, height);
+        }
+
+        if (timestampMs < flashUntil) {
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, width, height);
+        }
+
         drawDebugOverlay(ctx, width, height, latestTracking, latestMask, {
           showMask: dbgMask.checked,
           showLandmarks: dbgLandmarks.checked,
@@ -512,6 +642,7 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
     camStop.hidden = false;
     setDebugControlsVisible(true);
     camStats.hidden = false;
+    syncRoomControls();
 
     const initialStats = wrapped.getStats();
     if (initialStats) camStats.textContent = formatStats(initialStats);
@@ -545,6 +676,30 @@ camMute.onclick = () => {
   camMute.setAttribute('aria-pressed', String(muted));
 };
 
+camCapture.onclick = () => {
+  startRoomCapture();
+};
+
+camRetake.onclick = () => {
+  startRoomCapture();
+};
+
+camClear.onclick = () => {
+  roomPlate.clear();
+  driftMonitor.reset();
+  syncRoomControls();
+  say('Saved room cleared from memory');
+  setTimeout(() => {
+    if (webcamMode && $('say').textContent === 'Saved room cleared from memory') say('');
+  }, 1400);
+};
+
+vanishSlider.oninput = () => {
+  const pct = Number(vanishSlider.value);
+  vanishAmount = pct / 100;
+  vanishVal.textContent = `${pct}%`;
+};
+
 camStop.onclick = () => {
   stopWebcam();
 };
@@ -554,6 +709,9 @@ window.addEventListener('beforeunload', () => {
     activeWrapped.stream.getTracks().forEach((t) => t.stop());
     activeWrapped = null;
   }
+  roomPlate.clear();
+  roomVanisher.dispose();
+  driftMonitor.dispose();
   disposeTracker();
 });
 
