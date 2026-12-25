@@ -73,6 +73,7 @@ export class EffectRunner {
   private frameCounter = 0;
   private fpsSampleStart = 0;
   private measuredFps = 30;
+  private qualityMode: 'auto' | 'high' | 'low' = 'auto';
   private readonly circleTrail: Array<{ t: number; x: number; y: number }> = [];
   private readonly delayRing: HTMLCanvasElement[] = [];
   private delayRingHead = 0;
@@ -354,7 +355,12 @@ export class EffectRunner {
     }
 
     const fps = externalFps && externalFps > 0 ? Math.min(this.measuredFps, externalFps) : this.measuredFps;
-    this.state.quality = computeQualityFromFps(fps);
+    this.state.quality =
+      this.qualityMode === 'high'
+        ? 1
+        : this.qualityMode === 'low'
+          ? 0.48
+          : computeQualityFromFps(fps);
 
     // During firing, freeze cutout if mask turns unstable so person never flickers or disappears early.
     if (!this.cutoutFrozen) {
@@ -422,6 +428,10 @@ export class EffectRunner {
     ctx.scale(outWidth / REF_W, outHeight / REF_H);
     EFFECTS[powerId](ctx, Math.max(0, Math.min(1, t)), this.state);
     ctx.restore();
+  }
+
+  setQualityMode(mode: 'auto' | 'high' | 'low'): void {
+    this.qualityMode = mode;
   }
 
   getQuality(): number {

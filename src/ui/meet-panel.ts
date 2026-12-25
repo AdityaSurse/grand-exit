@@ -1,11 +1,19 @@
-/* In-Meet Grand Exit panel & draggable edge-snapping floating button.
+/* In-Meet Grand Exit panel, draggable FAB, 3-step onboarding & settings drawer.
  * Mounted inside a Shadow DOM from the isolated content-script world so it never leaks into
  * outgoing video or collides with Google Meet's styles.
  */
 
 import { loadBundledFonts } from './fonts';
+import { tryClickMeetLeaveButton } from './meet-leave';
 import { createPanel, LOGO_SVG, type PanelMode } from './panel';
 import panelCss from './panel.css?inline';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+  type EffectQuality,
+  type GrandExitSettings
+} from './settings';
 
 const ROOT_ID = 'grand-exit-shadow-root';
 const FAB_STORAGE_KEY = 'ge.fabPos';
@@ -24,20 +32,43 @@ const SHADOW_PANEL_CSS = panelCss.replace(/@font-face\{[^}]*\}/g, '');
 
 const HOST_LAYOUT_CSS = `
 :host{position:fixed;inset:0;z-index:2147483000;pointer-events:none;font:500 15px/1.35 "Familjen Grotesk",system-ui,sans-serif}
-.ge-dock{position:fixed;top:76px;right:16px;width:min(348px,calc(100vw - 24px));max-height:calc(100vh - 172px);overflow-y:auto;pointer-events:auto;filter:drop-shadow(0 12px 32px rgba(0,0,0,.45))}
+.ge-dock{position:fixed;top:76px;right:16px;width:min(348px,calc(100vw - 24px));max-height:calc(100vh - 172px);overflow-y:auto;pointer-events:auto;filter:drop-shadow(0 12px 32px rgba(0,0,0,.45));display:flex;flex-direction:column;gap:8px}
 .ge-dock[data-side=left]{right:auto;left:16px}
 .ge-dock[hidden]{display:none}
 .ge-fab-wrap{position:fixed;pointer-events:auto;touch-action:none}
 .ge-fab-wrap[hidden]{display:none}
 .ge-fab-wrap.dragging{cursor:grabbing}
 .ge-fab-wrap .ge-fab{display:block}
-.ge-say{position:fixed;left:50%;top:78px;transform:translateX(-50%) skewX(-10deg);background:#14110f;color:#ffd400;font:700 15px/1.3 "Familjen Grotesk",system-ui,sans-serif;padding:9px 18px;max-width:min(90vw,560px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.ge-say{position:fixed;left:50%;top:78px;transform:translateX(-50%) skewX(-10deg);background:#14110f;color:#ffd400;font:700 14px/1.3 "Familjen Grotesk",system-ui,sans-serif;padding:9px 18px;max-width:min(92vw,600px);text-align:center;pointer-events:none}
 .ge-say[hidden]{display:none}
 .ge-count{position:fixed;inset:0;display:grid;place-items:center;font:400 clamp(100px,20vw,240px)/1 "Bowlby One","Arial Black",sans-serif;color:#ffd400;-webkit-text-stroke:10px #14110f;paint-order:stroke fill;pointer-events:none}
 .ge-count[hidden]{display:none}
 .ge-drift{position:fixed;left:50%;bottom:108px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:#14110f;color:#ffd400;border:2px solid #ffd400;border-radius:8px;padding:8px 12px;font:600 13px/1.2 "Familjen Grotesk",system-ui,sans-serif;pointer-events:auto;max-width:90vw}
 .ge-drift[hidden]{display:none}
 .ge-drift button{font:700 12px/1 "Familjen Grotesk",system-ui,sans-serif;background:#ffd400;color:#14110f;border:0;border-radius:4px;padding:6px 10px;cursor:pointer;flex:none}
+/* First-run 3-step onboarding & settings card matching panel comic-print style */
+.ge-card{background:#14110f;color:#f4f2ee;border:3px solid #ffd400;border-radius:6px 18px 6px 18px;padding:12px 14px;display:grid;gap:10px;font-size:13px}
+.ge-card[hidden]{display:none}
+.ge-card h4{margin:0;font:400 16px/1.1 "Bowlby One","Arial Black",sans-serif;color:#ffd400;display:flex;justify-content:space-between;align-items:center}
+.ge-steps{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.ge-steps li{display:grid;grid-template-columns:22px 1fr;gap:8px;align-items:start}
+.ge-steps i{display:grid;place-items:center;width:22px;height:22px;font:400 12px/1 "Bowlby One",sans-serif;font-style:normal;background:#2f2d32;color:#ffd400;transform:skewX(-10deg)}
+.ge-steps li.done i{background:#7df03a;color:#14110f}
+.ge-steps b{display:block;font-weight:700;color:#fff}
+.ge-steps span{opacity:.82}
+.ge-card-actions{display:flex;gap:6px;flex-wrap:wrap}
+.ge-card button{font:700 12px/1 "Familjen Grotesk",system-ui,sans-serif;background:#ffd400;color:#14110f;border:0;padding:8px 10px;cursor:pointer;transform:skewX(-8deg)}
+.ge-card button.alt{background:transparent;color:#ffd400;box-shadow:inset 0 0 0 2px #ffd400}
+.ge-meta{display:flex;gap:6px}
+.ge-meta button{flex:1;font:700 12px/1 "Familjen Grotesk",system-ui,sans-serif;background:#14110f;color:#ffd400;border:2px solid #ffd400;padding:8px 10px;cursor:pointer;transform:skewX(-8deg)}
+.ge-meta button[aria-pressed=true]{background:#ffd400;color:#14110f}
+.ge-meta button.off[aria-pressed=true]{background:#f0302b;border-color:#f0302b;color:#fff}
+.ge-set-row{display:grid;gap:4px}
+.ge-set-row label{display:flex;justify-content:space-between;font-weight:700;font-size:12px;color:#ffd400}
+.ge-set-row input[type=range]{width:100%;accent-color:#ffd400;margin:0;cursor:pointer}
+.ge-qual{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.ge-qual button{background:transparent;color:#f4f2ee;box-shadow:inset 0 0 0 2px #555;padding:7px 4px}
+.ge-qual button[aria-pressed=true]{background:#ffd400;color:#14110f;box-shadow:none}
 @media(max-width:520px){
   .ge-dock{top:64px;right:12px;left:12px;width:auto;max-height:calc(100vh - 156px)}
   .ge-dock[data-side=left]{left:12px;right:12px}
@@ -80,24 +111,14 @@ function saveFabPos(pos: FabPosition): void {
   }
 }
 
-function clickMeetLeaveButton(): void {
-  const selectors = [
-    'button[aria-label*="Leave call" i]',
-    'button[aria-label*="Hang up" i]',
-    'button[data-tooltip*="Leave call" i]',
-    'button[aria-label*="End call" i]'
-  ];
-  for (const sel of selectors) {
-    const btn = document.querySelector<HTMLButtonElement>(sel);
-    if (btn && btn.offsetParent !== null) {
-      btn.click();
-      return;
-    }
-  }
-}
-
 function sendCmd(payload: Record<string, unknown>): void {
   window.postMessage({ source: 'ge-panel', ...payload }, window.location.origin);
+}
+
+function sensitivityLabel(v: number): string {
+  if (v < 0.42) return 'Strict';
+  if (v > 0.72) return 'Easy';
+  return 'Balanced';
 }
 
 export function mountMeetPanel(): void {
@@ -118,6 +139,65 @@ export function mountMeetPanel(): void {
   const dock = document.createElement('aside');
   dock.className = 'ge-dock';
   dock.hidden = true;
+
+  const panelSlot = document.createElement('div');
+  dock.appendChild(panelSlot);
+
+  // Compact footer strip right under the exact ui-kit panel for Settings & Off-for-this-call.
+  const metaBar = document.createElement('div');
+  metaBar.className = 'ge-meta';
+  const settingsBtn = document.createElement('button');
+  settingsBtn.type = 'button';
+  settingsBtn.textContent = 'Settings';
+  settingsBtn.setAttribute('aria-pressed', 'false');
+  const offBtn = document.createElement('button');
+  offBtn.type = 'button';
+  offBtn.className = 'off';
+  offBtn.textContent = 'Off for this call';
+  offBtn.setAttribute('aria-pressed', 'false');
+  metaBar.append(settingsBtn, offBtn);
+  dock.appendChild(metaBar);
+
+  // 3-step first-run onboarding card.
+  const onboardCard = document.createElement('section');
+  onboardCard.className = 'ge-card';
+  onboardCard.hidden = true;
+  onboardCard.innerHTML = `
+    <h4>First run in Meet</h4>
+    <ol class="ge-steps">
+      <li data-step="room"><i>1</i><div><b>Capture your room</b><span>Step out for 3 seconds so we save your empty chair.</span></div></li>
+      <li data-step="pick"><i>2</i><div><b>Pick a power</b><span>Click any hero or villain tile to arm it.</span></div></li>
+      <li data-step="try"><i>3</i><div><b>Try the gesture</b><span>Hold the pose to charge, or click Vanish.</span></div></li>
+    </ol>
+    <div class="ge-card-actions">
+      <button type="button" data-act="capture">Capture room</button>
+      <button type="button" class="alt" data-act="done">Got it</button>
+    </div>`;
+  dock.appendChild(onboardCard);
+
+  // Settings drawer.
+  const settingsCard = document.createElement('section');
+  settingsCard.className = 'ge-card';
+  settingsCard.hidden = true;
+  settingsCard.innerHTML = `
+    <h4>Settings</h4>
+    <div class="ge-set-row">
+      <label for="ge-sens">Gesture sensitivity <span id="ge-sens-lbl">Balanced</span></label>
+      <input type="range" id="ge-sens" min="0.2" max="1" step="0.05" value="0.55">
+    </div>
+    <div class="ge-set-row">
+      <label>Effect quality</label>
+      <div class="ge-qual">
+        <button type="button" data-q="auto">Auto</button>
+        <button type="button" data-q="high">High</button>
+        <button type="button" data-q="low">Low</button>
+      </div>
+    </div>
+    <div class="ge-card-actions">
+      <button type="button" class="alt" data-act="walkthrough">Show walkthrough</button>
+    </div>`;
+  dock.appendChild(settingsCard);
+
   shadow.appendChild(dock);
 
   const fabWrap = document.createElement('div');
@@ -155,14 +235,62 @@ export function mountMeetPanel(): void {
   let panelOpen = false;
   let fabPos: FabPosition = { ...DEFAULT_FAB_POS };
   let mode: PanelMode = 'ready';
+  let settings: GrandExitSettings = { ...DEFAULT_SETTINGS };
+  let disabledForCall = false;
+  const stepDone = { room: false, pick: false, try: false };
 
-  const panel = createPanel(dock, {
+  const syncOnboardingUi = (): void => {
+    onboardCard.hidden = settings.onboardingDone;
+    for (const k of ['room', 'pick', 'try'] as const) {
+      const li = onboardCard.querySelector<HTMLLIElement>(`[data-step="${k}"]`);
+      if (!li) continue;
+      li.classList.toggle('done', stepDone[k]);
+      const icon = li.querySelector('i');
+      if (icon) icon.textContent = stepDone[k] ? '✓' : k === 'room' ? '1' : k === 'pick' ? '2' : '3';
+    }
+  };
+
+  const syncSettingsUi = (): void => {
+    const sensInput = settingsCard.querySelector<HTMLInputElement>('#ge-sens');
+    const sensLbl = settingsCard.querySelector<HTMLElement>('#ge-sens-lbl');
+    if (sensInput) sensInput.value = String(settings.sensitivity);
+    if (sensLbl) sensLbl.textContent = sensitivityLabel(settings.sensitivity);
+    settingsCard.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.q === settings.quality));
+    });
+    panel.setLeave(settings.leaveAfterVanish);
+  };
+
+  const pushSettingsToEngine = (): void => {
+    sendCmd({
+      cmd: 'settings',
+      sensitivity: settings.sensitivity,
+      quality: settings.quality,
+      enabled: settings.leaveAfterVanish
+    });
+  };
+
+  const markStep = (step: 'room' | 'pick' | 'try'): void => {
+    if (stepDone[step]) return;
+    stepDone[step] = true;
+    syncOnboardingUi();
+    if (stepDone.room && stepDone.pick && stepDone.try && !settings.onboardingDone) {
+      void saveSettings({ onboardingDone: true }).then((next) => {
+        settings = next;
+        syncOnboardingUi();
+      });
+    }
+  };
+
+  const panel = createPanel(panelSlot, {
     tileFires: false, // Picking a tile arms the power for its gesture.
     shortcuts: false, // Managed externally via event.code below (even when collapsed).
     select: (id) => {
+      markStep('pick');
       sendCmd({ cmd: 'select', powerId: id, ms: panel.current().ms });
     },
     fire: (power) => {
+      markStep('try');
       sendCmd({ cmd: 'fire', powerId: power.id, ms: power.ms });
     },
     back: () => {
@@ -172,11 +300,68 @@ export function mountMeetPanel(): void {
       sendCmd({ cmd: 'capture' });
     },
     leave: (on) => {
+      settings = { ...settings, leaveAfterVanish: on };
+      void saveSettings({ leaveAfterVanish: on });
       sendCmd({ cmd: 'leave', enabled: on });
     },
     close: () => {
       setOpen(false);
     }
+  });
+
+  // Wire settings drawer & onboarding controls.
+  settingsBtn.onclick = () => {
+    const open = settingsCard.hidden;
+    settingsCard.hidden = !open;
+    settingsBtn.setAttribute('aria-pressed', String(open));
+  };
+
+  offBtn.onclick = () => {
+    disabledForCall = !disabledForCall;
+    offBtn.setAttribute('aria-pressed', String(disabledForCall));
+    offBtn.textContent = disabledForCall ? 'Turn back on' : 'Off for this call';
+    sendCmd({ cmd: 'disable', enabled: disabledForCall });
+  };
+
+  onboardCard.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button');
+    if (!btn) return;
+    if (btn.dataset.act === 'capture') {
+      sendCmd({ cmd: 'capture' });
+    } else if (btn.dataset.act === 'done') {
+      settings = { ...settings, onboardingDone: true };
+      void saveSettings({ onboardingDone: true });
+      syncOnboardingUi();
+    }
+  });
+
+  settingsCard.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button');
+    if (!btn) return;
+    if (btn.dataset.q === 'auto' || btn.dataset.q === 'high' || btn.dataset.q === 'low') {
+      const quality: EffectQuality = btn.dataset.q;
+      settings = { ...settings, quality };
+      void saveSettings({ quality });
+      syncSettingsUi();
+      pushSettingsToEngine();
+      return;
+    }
+    if (btn.dataset.act === 'walkthrough') {
+      stepDone.room = false;
+      stepDone.pick = false;
+      stepDone.try = false;
+      settings = { ...settings, onboardingDone: false };
+      void saveSettings({ onboardingDone: false });
+      syncOnboardingUi();
+    }
+  });
+
+  settingsCard.querySelector<HTMLInputElement>('#ge-sens')?.addEventListener('input', (e) => {
+    const val = Number((e.currentTarget as HTMLInputElement).value);
+    settings = { ...settings, sensitivity: val };
+    syncSettingsUi();
+    pushSettingsToEngine();
+    void saveSettings({ sensitivity: val });
   });
 
   const applyFabPosition = (topPx?: number): void => {
@@ -198,8 +383,11 @@ export function mountMeetPanel(): void {
     dock.hidden = !open;
     fabWrap.hidden = open;
     if (open) {
-      sendCmd({ cmd: 'select', powerId: panel.current().id, ms: panel.current().ms });
-      const firstBtn = dock.querySelector<HTMLButtonElement>('button[data-side], button');
+      pushSettingsToEngine();
+      if (!disabledForCall) {
+        sendCmd({ cmd: 'select', powerId: panel.current().id, ms: panel.current().ms });
+      }
+      const firstBtn = panelSlot.querySelector<HTMLButtonElement>('button[data-side], button');
       firstBtn?.focus({ preventScroll: true });
     } else {
       fabBtn.focus({ preventScroll: true });
@@ -297,7 +485,7 @@ export function mountMeetPanel(): void {
         return;
       }
 
-      if (!e.altKey || !e.shiftKey) return;
+      if (!e.altKey || !e.shiftKey || disabledForCall) return;
       const n = /^Digit(\d)$/.exec(e.code)?.[1];
       if (n === '0') {
         sendCmd({ cmd: 'back' });
@@ -305,6 +493,7 @@ export function mountMeetPanel(): void {
         if (mode !== 'firing' && mode !== 'capture') {
           panel.pick(+n - 1);
           const p = panel.current();
+          markStep('try');
           sendCmd({ cmd: 'fire', powerId: p.id, ms: p.ms });
         }
       } else if (e.code === 'KeyV') {
@@ -328,6 +517,9 @@ export function mountMeetPanel(): void {
       const m = ev.data.mode as PanelMode;
       mode = m;
       panel.mode(m);
+      if (m === 'firing') markStep('try');
+    } else if (event === 'room_saved') {
+      markStep('room');
     } else if (event === 'progress') {
       panel.progress(Number(ev.data.value) || 0);
     } else if (event === 'say') {
@@ -343,13 +535,25 @@ export function mountMeetPanel(): void {
       driftEl.hidden = !warn;
       driftText.textContent = warn;
     } else if (event === 'leave_call') {
-      clickMeetLeaveButton();
+      const clicked = tryClickMeetLeaveButton();
+      if (!clicked) {
+        // Do nothing destructive if Meet's leave button isn't found.
+        sayEl.hidden = false;
+        sayEl.textContent = 'Vanished! Click Meet’s Leave call button when ready.';
+        setTimeout(() => {
+          sayEl.hidden = true;
+        }, 3200);
+      }
     }
   });
 
-  void loadFabPos().then((pos) => {
+  void Promise.all([loadFabPos(), loadSettings()]).then(([pos, loaded]) => {
     fabPos = pos;
+    settings = loaded;
     applyFabPosition();
+    syncSettingsUi();
+    syncOnboardingUi();
+    pushSettingsToEngine();
   });
 
   applyFabPosition();

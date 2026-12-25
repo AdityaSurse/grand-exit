@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  DEFAULT_SETTINGS,
+  sensitivityToThresholds
+} from '../src/ui/settings';
+import {
   computeQualityFromFps,
   isMaskStable,
   REF_H,
@@ -559,5 +563,24 @@ describe('Effect runtime helpers (Phase 7)', () => {
     assert.equal(isMaskStable(base, collapse, true), false);
     assert.equal(isMaskStable(base, teleport, true), false);
     assert.equal(isMaskStable(base, tinyJitter, false), false);
+  });
+});
+
+describe('Settings defaults & sensitivity mapping (Phase 11)', () => {
+  it('defaults leaveAfterVanish to OFF', () => {
+    assert.equal(DEFAULT_SETTINGS.leaveAfterVanish, false);
+    assert.equal(DEFAULT_SETTINGS.quality, 'auto');
+    assert.equal(DEFAULT_SETTINGS.onboardingDone, false);
+  });
+
+  it('maps higher sensitivity to lower trigger thresholds and shorter hold', () => {
+    const strict = sensitivityToThresholds(0.2);
+    const balanced = sensitivityToThresholds(0.55);
+    const easy = sensitivityToThresholds(1.0);
+
+    assert.ok(strict.chargeThreshold > balanced.chargeThreshold);
+    assert.ok(balanced.chargeThreshold > easy.chargeThreshold);
+    assert.ok(strict.chargeMs > balanced.chargeMs);
+    assert.ok(balanced.chargeMs > easy.chargeMs);
   });
 });

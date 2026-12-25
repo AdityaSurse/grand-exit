@@ -70,10 +70,10 @@ export class PowerStateMachine {
   private powerId: PowerId;
   private readonly history = new MotionHistory(1500);
 
-  private readonly chargeThreshold: number;
-  private readonly sustainThreshold: number;
+  private chargeThreshold: number;
+  private sustainThreshold: number;
   private readonly dropGraceMs: number;
-  private readonly defaultChargeMs: number;
+  private defaultChargeMs: number;
   private cooldownMs: number;
   private firingMs: number;
   private reappearMs: number;
@@ -135,6 +135,16 @@ export class PowerStateMachine {
 
   setFiringMs(ms: number): void {
     this.firingMs = Math.max(200, ms);
+  }
+
+  setThresholds(cfg: {
+    chargeThreshold: number;
+    sustainThreshold: number;
+    chargeMs: number;
+  }): void {
+    this.chargeThreshold = Math.max(0.2, Math.min(0.95, cfg.chargeThreshold));
+    this.sustainThreshold = Math.max(0.15, Math.min(this.chargeThreshold, cfg.sustainThreshold));
+    this.defaultChargeMs = Math.max(150, cfg.chargeMs);
   }
 
   arm(): void {

@@ -16,6 +16,8 @@ import { EffectRunner } from '../effects/runtime';
 import { POWERS, type PowerId } from '../effects/powers';
 import { PowerStateMachine } from '../engine';
 import type { FromTrackerMessage, TrackingResult } from '../tracking/types';
+import { MESSAGES } from '../ui/messages';
+import { sensitivityToThresholds, type EffectQuality } from '../ui/settings';
 import { isScreenShareConstraints, wrapVideoStream } from './pipeline';
 
 const HOOK_KEY = Symbol.for('grand-exit.camera-hook');
@@ -27,10 +29,12 @@ type HookedMediaDevicesProto = typeof MediaDevices.prototype & {
 
 interface PanelCmdMessage {
   source: 'ge-panel';
-  cmd: 'select' | 'fire' | 'back' | 'capture' | 'leave' | 'cancel';
+  cmd: 'select' | 'fire' | 'back' | 'capture' | 'leave' | 'cancel' | 'settings' | 'disable';
   powerId?: PowerId;
   ms?: number;
   enabled?: boolean;
+  sensitivity?: number;
+  quality?: EffectQuality;
 }
 
 const DEFAULT_POWER = POWERS.heroes[1]; // Spark portal
@@ -49,6 +53,7 @@ let effectRunner: EffectRunner | null = null;
 let machine: PowerStateMachine | null = null;
 
 let leaveAfter = false;
+let disabledForCall = false;
 let capturing = false;
 let needBeginFire = false;
 let lastDriftAt = 0;
@@ -79,7 +84,7 @@ function ensureEngine(): void {
   machine.onEvent((ev) => {
     if (ev.type === 'need_room') {
       emitPanel({ event: 'mode', mode: 'ready' });
-      emitPanel({ event: 'say', text: 'Capture an empty room first (Retake room)' });
+      emitPanel({ event: 'say', text: MESSAGES.ROOM_NOT_CAPTURED });
     } else if (ev.type === 'fired') {
       needBeginFire = true;
       emitPanel({ event: 'mode', mode: 'firing' });
@@ -137,6 +142,7 @@ function startCapture(): void {
       flashUntil = performance.now() + 180;
       emitPanel({ event: 'count', value: 0 });
       emitPanel({ event: 'mode', mode: 'ready' });
+      emitPanel({ event: 'room_saved' });
       emitPanel({ event: 'say', text: 'Room saved' });
       setTimeout(() => emitPanel({ event: 'say', text: '' }), 1500);
     },
@@ -184,6 +190,30 @@ function listenForPanelCommands(): void {
       leaveAfter = Boolean(enabled);
       return;
     }
+    if (cmd === 'settings') {
+      if (typeof ev.data.sensitivity === 'number') {
+        machine.setThresholds(sensitivityToThresholds(ev.data.sensitivity));
+      }
+      if (ev.data.quality) {
+        effectRunner?.setQualityMode(ev.data.quality);
+      }
+      if (typeof enabled === 'boolean') {
+        leaveAfter = enabled;
+      }
+      return;
+    }
+    if (cmd === 'disable') {
+      disabledForCall = Boolean(enabled);
+      if (disabledForCall) {
+        machine.disarm();
+        emitPanel({ event: 'say', text: MESSAGES.DISABLED_FOR_CALL });
+        setTimeout(() => emitPanel({ event: 'say', text: '' }), 2800);
+      } else {
+        machine.arm();
+        emitPanel({ event: 'say', text: '' });
+      }
+      return;
+    }
     if (cmd === 'cancel') {
       machine.cancel();
     }
@@ -214,6 +244,7 @@ function listenForTrackerPort(): void {
       if (msg.type === 'error') {
         trackerInFlight = false;
         console.warn('[GrandExit] Tracker error:', msg.message);
+        emitPanel({ event: 'say', text: MESSAGES.TRACKING_FAILED });
         return;
       }
       if (msg.type === 'result') {
@@ -223,7 +254,7 @@ function listenForTrackerPort(): void {
           latestMask?.close();
           latestMask = msg.maskBitmap;
         }
-        if (machine && roomPlate && !capturing) {
+        if (machine && roomPlate && !capturing && !disabledForCall) {
           machine.updateTracking(msg.result, roomPlate.hasPlate());
         }
       }
@@ -238,7 +269,7 @@ function submitFrameToTracker(
   height: number,
   timestamp: number
 ): void {
-  if (!trackerPort || !trackerReady || trackerInFlight || width <= 0 || height <= 0) return;
+  if (disabledForCall || !trackerPort || !trackerReady || trackerInFlight || width <= 0 || height <= 0) return;
   trackerInFlight = true;
 
   const scale = Math.min(1, MAX_TRACK_WIDTH / width);
@@ -271,6 +302,10 @@ function renderMeetFrame(
   timestampMs: number
 ): void {
   try {
+    if (disabledForCall) {
+      ctx.drawImage(source, 0, 0, width, height);
+      return;
+    }
     ensureEngine();
     if (!machine || !roomPlate || !roomVanisher || !driftMonitor || !effectRunner) {
       ctx.drawImage(source, 0, 0, width, height);
@@ -384,7 +419,16 @@ function installCameraHook(): void {
     this: MediaDevices,
     constraints?: MediaStreamConstraints
   ): Promise<MediaStream> {
-    const stream = await original.call(this, constraints);
+    let stream: MediaStream;
+    try {
+      stream = await original.call(this, constraints);
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (constraints?.video && (name === 'NotAllowedError' || name === 'PermissionDeniedError')) {
+        emitPanel({ event: 'say', text: MESSAGES.NO_CAMERA_PERMISSION });
+      }
+      throw err;
+    }
 
     try {
       if (!constraints?.video || isScreenShareConstraints(constraints)) {

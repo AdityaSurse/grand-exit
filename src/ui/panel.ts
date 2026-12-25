@@ -23,6 +23,7 @@ export interface PanelController {
   progress(p: number): void;
   current(): Power;
   side(): Side;
+  setLeave(on: boolean): void;
   flip(to: Side, i?: number): void;
   pick(i: number): void;
   destroy(): void;
@@ -197,6 +198,9 @@ export function createPanel(el: HTMLElement, on: PanelHandlers = {}): PanelContr
     },
     current: cur,
     side: () => side,
+    setLeave(on: boolean): void {
+      $<HTMLInputElement>('#ge-leave').checked = on;
+    },
     flip,
     pick,
     destroy(): void {

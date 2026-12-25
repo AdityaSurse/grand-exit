@@ -3,6 +3,8 @@
  * in front of the camera never triggers false warnings.
  */
 
+import { MESSAGES } from '../ui/messages';
+
 export const DRIFT_W = 128;
 export const DRIFT_H = 72;
 
@@ -258,9 +260,9 @@ export class DriftMonitor {
 
     let warning: string | null = null;
     if (cameraMoved) {
-      warning = 'Camera moved — retake the empty room for a clean vanish.';
+      warning = MESSAGES.CAMERA_MOVED;
     } else if (lightingChanged) {
-      warning = 'Lighting changed — retake the empty room if edges show.';
+      warning = MESSAGES.LIGHTING_CHANGED;
     }
 
     this.lastStatus = {

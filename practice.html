@@ -51,21 +51,38 @@
           <button type="button" id="cam-retake">Retake room</button>
         </div>
         <div class="gest-bar" id="gest-bar" hidden>
-          <div class="gest-top">
-            <span class="gest-state" id="gest-state">idle</span>
-            <strong id="gest-name">Spark portal</strong>
-            <span class="gest-hint" id="gest-hint"></span>
-            <button type="button" id="gest-arm" aria-pressed="false">Arm</button>
-          </div>
-          <div class="gest-meters">
-            <div class="gest-track" title="Live gesture confidence">
-              <div class="gest-fill conf" id="gest-conf"></div>
-              <i class="gest-thresh" title="Charge threshold"></i>
+          <div class="gest-tutorial">
+            <canvas id="tut-cv" width="960" height="540" aria-label="Stand-in person demonstrating the selected gesture"></canvas>
+            <div class="gest-main">
+              <div class="gest-top">
+                <span class="gest-state" id="gest-state">idle</span>
+                <strong id="gest-name">Spark portal</strong>
+                <span class="gest-hint" id="gest-hint"></span>
+                <button type="button" id="gest-arm" aria-pressed="false">Arm</button>
+              </div>
+              <p class="gest-tut-cue" id="gest-cue">Mirror the pose shown on the left to fill the meter.</p>
+              <div class="gest-meters">
+                <div class="gest-track" title="Live gesture confidence">
+                  <div class="gest-fill conf" id="gest-conf"></div>
+                  <i class="gest-thresh" id="gest-thresh" title="Charge threshold"></i>
+                </div>
+                <div class="gest-track charge" title="Hold-to-fire charge">
+                  <div class="gest-fill chg" id="gest-charge"></div>
+                </div>
+                <span class="gest-pct" id="gest-pct">0%</span>
+              </div>
+              <div class="prac-settings">
+                <label class="prac-sens">
+                  Sensitivity <span id="prac-sens-lbl">Balanced</span>
+                  <input type="range" id="prac-sens" min="0.2" max="1" step="0.05" value="0.55" />
+                </label>
+                <div class="prac-qual" role="group" aria-label="Effect quality">
+                  <button type="button" data-q="auto">Auto</button>
+                  <button type="button" data-q="high">High</button>
+                  <button type="button" data-q="low">Low</button>
+                </div>
+              </div>
             </div>
-            <div class="gest-track charge" title="Hold-to-fire charge">
-              <div class="gest-fill chg" id="gest-charge"></div>
-            </div>
-            <span class="gest-pct" id="gest-pct">0%</span>
           </div>
         </div>
       </div>

@@ -19,7 +19,16 @@ import { EFFECTS, type EffectState } from '../effects/effects';
 import { EffectRunner } from '../effects/runtime';
 import { POWERS, powerSvg, type Power, type PowerId, type Side } from '../effects/powers';
 import { loadBundledFonts } from '../ui/fonts';
+import { MESSAGES } from '../ui/messages';
 import { createPanel, LOGO_SVG } from '../ui/panel';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+  sensitivityToThresholds,
+  type EffectQuality,
+  type GrandExitSettings
+} from '../ui/settings';
 import { drawPerson, drawRoom } from './demo-person';
 
 void loadBundledFonts().catch(() => {
@@ -145,7 +154,7 @@ const fire = (p: Power): void => {
     if (machine.getState() === 'idle') machine.arm();
     const ok = machine.manualFire(performance.now(), roomPlate.hasPlate());
     if (!ok && !roomPlate.hasPlate()) {
-      say('Capture an empty room first before firing a power');
+      say(MESSAGES.ROOM_NOT_CAPTURED);
     }
     syncGestureUi();
     return;
@@ -289,6 +298,8 @@ const panel = createPanel($('panel'), {
   },
   leave: (v) => {
     leaveAfter = v;
+    settings = { ...settings, leaveAfterVanish: v };
+    void saveSettings({ leaveAfterVanish: v });
   },
   close: () => shut(true)
 });
@@ -376,6 +387,13 @@ const gestArmBtn = $<HTMLButtonElement>('gest-arm');
 const gestConfEl = $('gest-conf');
 const gestChargeEl = $('gest-charge');
 const gestPctEl = $('gest-pct');
+const gestCueEl = $('gest-cue');
+const gestThreshEl = $('gest-thresh');
+const tutCanvas = $<HTMLCanvasElement>('tut-cv');
+const tutCtx = tutCanvas.getContext('2d');
+const pracSensInput = $<HTMLInputElement>('prac-sens');
+const pracSensLbl = $('prac-sens-lbl');
+const pracQualBtns = document.querySelectorAll<HTMLButtonElement>('.prac-qual button');
 
 const roomPlate = new RoomPlate();
 const roomVanisher = new RoomVanisher();
@@ -385,16 +403,87 @@ const machine = new PowerStateMachine(panel.current().id, {
   firingMs: panel.current().ms
 });
 
+let settings: GrandExitSettings = { ...DEFAULT_SETTINGS };
+let tutRaf = 0;
+
+const sensLabel = (v: number): string => (v < 0.42 ? 'Strict' : v > 0.72 ? 'Easy' : 'Balanced');
+
+const applySettings = (next: GrandExitSettings): void => {
+  settings = next;
+  leaveAfter = next.leaveAfterVanish;
+  panel.setLeave(next.leaveAfterVanish);
+  const thr = sensitivityToThresholds(next.sensitivity);
+  machine.setThresholds(thr);
+  effectRunner.setQualityMode(next.quality);
+  pracSensInput.value = String(next.sensitivity);
+  pracSensLbl.textContent = sensLabel(next.sensitivity);
+  gestThreshEl.style.left = `${Math.round(thr.chargeThreshold * 100)}%`;
+  pracQualBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === next.quality)));
+};
+
+void loadSettings().then(applySettings);
+
+pracSensInput.oninput = () => {
+  const val = Number(pracSensInput.value);
+  const next = { ...settings, sensitivity: val };
+  applySettings(next);
+  void saveSettings({ sensitivity: val });
+};
+
+pracQualBtns.forEach((btn) => {
+  btn.onclick = () => {
+    const q = btn.dataset.q as EffectQuality | undefined;
+    if (q !== 'auto' && q !== 'high' && q !== 'low') return;
+    const next = { ...settings, quality: q };
+    applySettings(next);
+    void saveSettings({ quality: q });
+  };
+});
+
+// Stand-in person looping tutorial preview beside live webcam confidence meter.
+const renderTutorial = (now: number): void => {
+  if (!webcamMode || !tutCtx) {
+    tutRaf = 0;
+    return;
+  }
+  const p = panel.current();
+  const loopMs = 1900;
+  const u = (now % loopMs) / loopMs;
+  const blend = u < 0.25 ? 1 - (1 - u / 0.25) ** 3 : u > 0.8 ? 1 - (u - 0.8) / 0.2 : 1;
+  tutCtx.clearRect(0, 0, W, H);
+  tutCtx.drawImage(room.canvas, 0, 0);
+  drawPerson(tutCtx, p.id, Math.min(0.45, u * 0.6), Math.max(0, Math.min(1, blend)));
+  if (!calm) {
+    tutRaf = requestAnimationFrame(renderTutorial);
+  }
+};
+
+const startTutorialLoop = (): void => {
+  if (tutRaf || !webcamMode) return;
+  if (calm) {
+    renderTutorial(600);
+  } else {
+    tutRaf = requestAnimationFrame(renderTutorial);
+  }
+};
+
+const stopTutorialLoop = (): void => {
+  if (tutRaf) {
+    cancelAnimationFrame(tutRaf);
+    tutRaf = 0;
+  }
+};
+
 let needBeginFire = false;
 
 machine.onEvent((ev) => {
   if (!webcamMode) return;
   if (ev.type === 'need_room') {
-    say('Capture an empty room first before firing a power');
-    showCamError('No room saved — click Capture room first.');
+    say(MESSAGES.ROOM_NOT_CAPTURED);
+    showCamError(MESSAGES.ROOM_NOT_CAPTURED);
     setTimeout(() => {
-      if (webcamMode && $('say').textContent?.includes('Capture an empty room')) say('');
-    }, 3200);
+      if (webcamMode && $('say').textContent === MESSAGES.ROOM_NOT_CAPTURED) say('');
+    }, 3600);
   } else if (ev.type === 'fired') {
     showCamError('');
     needBeginFire = true;
@@ -432,6 +521,7 @@ const syncGestureUi = (): void => {
   gestStateEl.textContent = snap.state.replace('_', ' ');
   gestStateEl.dataset.state = snap.state;
   gestNameEl.textContent = panel.current().name;
+  gestCueEl.textContent = `${panel.current().gesture} — mirror the stand-in pose to charge.`;
   gestHintEl.textContent =
     snap.cooldownRemainingMs > 0
       ? `Cooldown ${(snap.cooldownRemainingMs / 1000).toFixed(1)}s`
@@ -593,7 +683,7 @@ const ensureTracker = (): TrackerBridge => {
     },
     onError: (msg) => {
       trackerStatus = 'error';
-      showCamError(`Tracking: ${msg}`);
+      showCamError(`${MESSAGES.TRACKING_FAILED} (${msg})`);
     }
   });
   return trackerBridge;
@@ -639,6 +729,7 @@ const stopWebcam = (): void => {
   machine.disarm();
   syncRoomControls();
   syncGestureUi();
+  stopTutorialLoop();
   $('count').hidden = true;
   disposeTracker();
   say('');
@@ -791,6 +882,7 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
     machine.arm();
     syncRoomControls();
     syncGestureUi();
+    startTutorialLoop();
 
     const initialStats = wrapped.getStats();
     if (initialStats) camStats.textContent = formatStats(initialStats);
@@ -799,7 +891,13 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
     const currentDeviceId = track?.getSettings().deviceId;
     await syncDeviceList(currentDeviceId);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unable to start camera.';
+    const name = err instanceof Error ? err.name : '';
+    const message =
+      name === 'NotAllowedError' || name === 'PermissionDeniedError'
+        ? MESSAGES.NO_CAMERA_PERMISSION
+        : err instanceof Error
+          ? err.message
+          : 'Unable to start camera.';
     showCamError(message);
     stopWebcam();
   }

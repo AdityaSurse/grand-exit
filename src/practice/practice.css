@@ -21,8 +21,19 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
 .cam-warn{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding:8px 12px;border-radius:6px;background:rgba(255,212,0,.14);border:1px solid #ffd400;color:#ffd400;font-size:13px;font-weight:600}
 .cam-warn button{font:700 12px/1 "Familjen Grotesk",system-ui,sans-serif;background:#ffd400;color:#14110f;border:0;border-radius:4px;padding:7px 10px;cursor:pointer;flex:none}
 .cam-warn[hidden]{display:none}
-.gest-bar{margin-top:8px;padding:10px 12px;border-radius:8px;background:#26272c;border:1px solid #3c3e47;display:grid;gap:8px;font-size:13px}
+.gest-bar{margin-top:8px;padding:10px 12px;border-radius:8px;background:#14110f;border:2px solid #ffd400;display:grid;gap:8px;font-size:13px}
 .gest-bar[hidden]{display:none}
+.gest-tutorial{display:grid;grid-template-columns:180px minmax(0,1fr);gap:12px;align-items:center}
+#tut-cv{width:100%;aspect-ratio:16/9;border-radius:6px;border:2px solid #2f2d32;display:block;background:#000}
+.gest-main{display:grid;gap:7px;min-width:0}
+.gest-tut-cue{margin:0;color:#d6d7de;font-size:12px}
+.prac-settings{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:4px;border-top:1px solid #2c2a30}
+.prac-sens{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#ffd400}
+.prac-sens input{width:100px;accent-color:#ffd400;margin:0;cursor:pointer}
+.prac-qual{display:inline-flex;gap:4px;margin-left:auto}
+.prac-qual button{font:700 11px/1 "Familjen Grotesk",system-ui,sans-serif;background:transparent;color:#f4f2ee;border:2px solid #4d4a52;padding:5px 9px;cursor:pointer;transform:skewX(-8deg)}
+.prac-qual button[aria-pressed=true]{background:#ffd400;color:#14110f;border-color:#ffd400}
+@media(max-width:620px){.gest-tutorial{grid-template-columns:1fr}#tut-cv{max-width:220px}}
 .gest-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .gest-state{text-transform:uppercase;letter-spacing:.04em;font:700 11px/1 "Familjen Grotesk",system-ui,sans-serif;padding:4px 8px;border-radius:4px;background:#475569;color:#fff}
 .gest-state[data-state=armed]{background:#2563eb}
