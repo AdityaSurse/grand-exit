@@ -1612,48 +1612,91 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   blur(c, t, s) {
-    const v = seg(t, 0.12, 0.5);
-    const go = eIn(seg(t, 0.54, 0.72));
-    const aft = seg(t, 0.7, 1);
+    const v = seg(t, 0.1, 0.56);
+    const go = eIn(seg(t, 0.56, 0.74));
+    const aft = seg(t, 0.72, 0.99);
+    const endFade = 1 - seg(t, 0.94, 0.995);
     const k = floor(t * 90);
+    const b = s.body;
+    const m = mid(s);
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const ghostCount = max(3, floor(6 * qScale));
+    const streakCount = max(16, floor(46 * qScale));
+
+    // 1. Heavy villain atmosphere: darkened crimson-black vignette.
+    fill(c, s, '#170204', bump(seg(t, 0.08, 0.98)) * 0.45 * endFade);
 
     if (go < 1) {
-      for (let i = 6; i > 0; i--) {
-        const red = tint(s, '#ff1f2e', 0.75).canvas;
-        c.globalAlpha = 0.16 * v;
-        c.drawImage(red, sin(t * 260 + i) * i * 11 * v - go * i * 60, 0);
+      // Back depth layer: ambient red aura + trailing afterimages + rear bolts BEHIND person.
+      if (v > 0) {
+        glow(c, m.x, m.y, max(b.w, b.h) * 0.75 * v, '#ff1f2e', 0.34 * v * endFade);
+      }
+      const red = tint(s, '#ff1f2e', 0.78).canvas;
+      for (let i = ghostCount; i > 0; i--) {
+        c.globalAlpha = 0.17 * v * endFade;
+        c.drawImage(red, sin(t * 260 + i) * i * 11 * v - go * i * 65, 0);
       }
       c.globalAlpha = 1;
-      me(c, s, 1 - 0.35 * v, sin(t * 420) * 9 * v + go * 1150, 0, 1 + go * 1.6, 1 - 0.1 * go);
-    }
-    if (v > 0 && go < 1) {
-      const b = s.body;
-      for (let i = 0; i < 4; i++) {
-        bolt(
-          c,
-          b.x + R(k + i) * b.w + go * 900,
-          b.y + R(k + i + 9) * b.h,
-          b.x + R(k + i + 4) * b.w + go * 900,
-          b.y + R(k + i + 14) * b.h,
-          k + i * 20,
-          2.5 * v,
-          '#ff2436',
-          30
-        );
+
+      if (v > 0) {
+        for (let i = 0; i < 2; i++) {
+          bolt(
+            c,
+            b.x + R(k + i) * b.w + go * 900,
+            b.y + R(k + i + 9) * b.h,
+            b.x + R(k + i + 4) * b.w + go * 900,
+            b.y + R(k + i + 14) * b.h,
+            k + i * 20,
+            2.8 * v,
+            '#ff2436',
+            32
+          );
+        }
+      }
+
+      // Person layer vibrating rapidly then streaking out sideways.
+      me(
+        c,
+        s,
+        (1 - 0.35 * v) * (1 - seg(go, 0.85, 1)) * endFade,
+        sin(t * 420) * 10 * v + go * 1180,
+        0,
+        1 + go * 1.65,
+        1 - 0.1 * go
+      );
+
+      // Front depth layer: crackling red lightning arcing across your front.
+      if (v > 0) {
+        for (let i = 2; i < 4; i++) {
+          bolt(
+            c,
+            b.x + R(k + i) * b.w + go * 900,
+            b.y + R(k + i + 9) * b.h,
+            b.x + R(k + i + 4) * b.w + go * 900,
+            b.y + R(k + i + 14) * b.h,
+            k + i * 20,
+            2.6 * v,
+            '#ff2436',
+            30
+          );
+        }
       }
     }
-    if (go > 0 && aft < 1) {
+
+    if (go > 0 && aft < 1 && endFade > 0) {
       c.save();
       c.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 46; i++) {
-        const y = s.body.y + R(i) * (s.H - s.body.y);
-        const x0 = s.body.x + aft * 900 * R(i + 3);
-        c.globalAlpha = (1 - aft) * 0.8;
+      for (let i = 0; i < streakCount; i++) {
+        const y = b.y + R(i) * (s.H - b.y);
+        const x0 = b.x + aft * 920 * R(i + 3);
+        c.globalAlpha = (1 - aft) * 0.82 * endFade;
         c.fillStyle = i % 3 ? '#ff3040' : '#ffd23a';
         c.fillRect(x0, y, (s.W - x0) * go, 2 + 9 * R(i + 5) * (1 - aft));
       }
       c.restore();
     }
-    fill(c, s, '#ff2436', 0.3 * bump(seg(t, 0.6, 0.8)));
-  }
+
+    // Strong crimson shock flash right on exit snap.
+    fill(c, s, '#ff2436', 0.38 * bump(seg(t, 0.58, 0.82)) * endFade);
+  },
 };
