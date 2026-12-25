@@ -673,21 +673,30 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   rings(c, t, s) {
-    const g = eOut(seg(t, 0.16, 0.4));
+    const g = eOut(seg(t, 0.14, 0.4));
+    const mv = eIO(seg(t, 0.18, 0.48));
     const k = eIn(seg(t, 0.6, 0.9));
+    const endFade = 1 - seg(t, 0.92, 0.99);
     const m = mid(s);
+    const originX = (s.hand.x + s.hand2.x) * 0.5;
+    const originY = (s.hand.y + s.hand2.y) * 0.5;
+    const cx = originX + (m.x - originX) * mv;
+    const cy = originY + (m.y - originY) * mv;
+    const baseR = max(165, min(230, s.body.w * 0.64));
     const sp = t * 15 + k * 12;
     const q = 1 - k;
+    const qScale = max(0.4, min(1, s.quality ?? 1));
 
     const ring = (front: boolean): void => {
+      if (g <= 0 || q <= 0.01) return;
       for (let i = 0; i < 10; i++) {
-        const y = m.y + (-215 + i * 48) * q;
-        const r = (190 + 46 * sin(i * 1.9 + sp * 0.5)) * g * q;
+        const y = cy + (-215 + i * 48) * q;
+        const r = (baseR + 46 * sin(i * 1.9 + sp * 0.5)) * g * q;
         const tl = 0.22 * sin(i * 2.3 + sp * 0.4);
         c.save();
-        c.translate(m.x + 14 * sin(sp + i), y);
+        c.translate(cx + 14 * sin(sp + i), y);
         c.rotate(tl);
-        c.globalAlpha = g;
+        c.globalAlpha = g * endFade;
         c.beginPath();
         c.ellipse(0, 0, r, r * 0.24, 0, front ? 0 : PI, front ? PI : TAU);
         c.lineWidth = 15;
@@ -696,23 +705,40 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
         c.lineWidth = 6;
         c.strokeStyle = front ? '#ffe27a' : '#c98812';
         c.stroke();
-        const a = sp + i * 1.4;
-        if ((sin(a) > 0) === front) glow(c, cos(a) * r, sin(a) * r * 0.24, 34, '#fff2b0');
+        if (qScale >= 0.7 || i % 2 === 0) {
+          const a = sp + i * 1.4;
+          if ((sin(a) > 0) === front) glow(c, cos(a) * r, sin(a) * r * 0.24, 34, '#fff2b0');
+        }
         c.restore();
       }
     };
 
     if (t < 0.9) {
+      // 1. Back depth layer: ambient golden glow + rear half of all 10 rings BEHIND the person.
+      glow(c, cx, cy, baseR * 1.4 * g * q, '#ffc83a', 0.25 * g * q);
       ring(false);
+
+      // 2. Person layer: warm gold rim light + inward spin collapse.
       c.save();
       c.translate(m.x, m.y);
       c.rotate(k * 2.4);
       c.scale(q, q);
       c.drawImage(s.cut, -m.x, -m.y);
+      if (g > 0.15) {
+        const rim = tint(s, '#ffd566', 0.28 * g + 0.35 * k).canvas;
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = 0.48 * g;
+        c.drawImage(rim, -m.x, -m.y);
+      }
       c.restore();
+
+      // 3. Front depth layer: front half of all 10 rings + glint highlights IN FRONT of the person.
       ring(true);
     }
-    glow(c, m.x, m.y, 420 * bump(seg(t, 0.8, 1)), '#ffc83a');
+
+    if (endFade > 0) {
+      glow(c, cx, cy, 420 * bump(seg(t, 0.8, 0.99)) * endFade, '#ffc83a', endFade);
+    }
   },
 
   yank(c, t, s) {
