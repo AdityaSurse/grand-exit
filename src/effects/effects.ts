@@ -1155,34 +1155,42 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   crush(c, t, s) {
-    const a = seg(t, 0.14, 0.55);
-    const k = eIn(seg(t, 0.64, 0.9));
+    const a = seg(t, 0.14, 0.6);
+    const k = eIn(seg(t, 0.68, 0.92));
+    const endFade = 1 - seg(t, 0.94, 0.995);
     const m = mid(s);
     const q = 1 - k;
-    const jit = seg(t, 0.55, 0.66) * (1 - k) * 5;
+    const jit = seg(t, 0.58, 0.7) * (1 - k) * 6;
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const shardCount = max(32, floor(74 * qScale));
+    const colors = ['#7f8894', '#a4adb8', '#5d6672', '#c2c9d1'];
 
-    me(c, s, 1 - seg(t, 0.48, 0.58));
-    if (t < 0.9) {
+    // 1. Heavy villain atmosphere: darkened plum-black vignette.
+    fill(c, s, '#140412', bump(seg(t, 0.08, 0.98)) * 0.45 * endFade);
+
+    const drawShards = (front: boolean): void => {
+      if (t >= 0.92 || a <= 0) return;
       c.save();
       c.translate(m.x + sin(t * 300) * jit, m.y + cos(t * 270) * jit);
       c.scale(q, q);
-      c.rotate(k * 1.2);
-      const colors = ['#7f8894', '#a4adb8', '#5d6672', '#c2c9d1'];
-      for (let i = 0; i < 74; i++) {
+      c.rotate(k * 1.3);
+      for (let i = 0; i < shardCount; i++) {
+        // Alternate shards into back (behind person) and front (sealing in front of person).
+        if ((i % 2 === 1) !== front) continue;
         const col = i % 8;
         const row = floor(i / 8);
         const hx = (col - 3.5) * 46 + (row % 2 ? 20 : 0);
         const hy = -250 + row * 60;
+        if (hypot(hx / 210, hy / 300) > 1.12) continue;
         const u = eIO(seg(a, R(i) * 0.45, R(i) * 0.45 + 0.55));
         const an = R(i + 30) * TAU;
         const r0 = 720;
         const x = hx * u + cos(an + t * 2) * r0 * (1 - u);
         const y = hy * u + sin(an + t * 2) * r0 * (1 - u);
-        if (a <= 0 || hypot(hx / 210, hy / 300) > 1.12) continue;
         c.save();
         c.translate(x, y);
         c.rotate((1 - u) * 9 * (R(i + 3) - 0.5) + (R(i + 9) - 0.5) * 0.5);
-        c.fillStyle = colors[i % 4];
+        c.fillStyle = front ? colors[i % 4] : '#454d58';
         c.beginPath();
         c.moveTo(-40, -28);
         c.lineTo(34, -40);
@@ -1190,30 +1198,51 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
         c.lineTo(-8, 44);
         c.lineTo(-44, 18);
         c.fill();
-        c.fillStyle = 'rgba(255,255,255,.35)';
-        c.beginPath();
-        c.moveTo(-40, -28);
-        c.lineTo(34, -40);
-        c.lineTo(-20, -4);
-        c.fill();
+        if (front) {
+          c.fillStyle = 'rgba(255,255,255,.35)';
+          c.beginPath();
+          c.moveTo(-40, -28);
+          c.lineTo(34, -40);
+          c.lineTo(-20, -4);
+          c.fill();
+        }
         c.restore();
       }
       c.restore();
-    }
+    };
+
+    // Back shards BEHIND the person mask.
+    drawShards(false);
+
+    // Person layer sealed inside the closing cocoon.
+    me(c, s, (1 - seg(t, 0.52, 0.62)) * endFade);
+
+    // Front shards sweeping & locking IN FRONT of the person mask.
+    drawShards(true);
+
+    // Magnetic rings pulsing from both live hands.
     c.save();
     c.strokeStyle = '#e0218a';
     for (let i = 0; i < 6; i++) {
       const z = (t * 2 + i / 6) % 1;
-      c.globalAlpha = bump(z) * 0.8 * seg(t, 0.1, 0.2) * (1 - seg(t, 0.6, 0.75));
+      const alpha = bump(z) * 0.85 * seg(t, 0.1, 0.2) * (1 - seg(t, 0.64, 0.78)) * endFade;
+      if (alpha <= 0) continue;
+      c.globalAlpha = alpha;
       c.lineWidth = 4;
       for (const h of [s.hand, s.hand2]) {
         c.beginPath();
-        c.arc(h.x, h.y, 20 + z * 120, 0, TAU);
+        c.arc(h.x, h.y, 20 + z * 124, 0, TAU);
         c.stroke();
       }
     }
     c.restore();
-    glow(c, m.x, m.y, 360 * bump(seg(t, 0.84, 1)), '#ff6ab8');
+
+    // Heavy magenta implosion impact burst fading cleanly to zero.
+    const imp = bump(seg(t, 0.86, 0.995)) * endFade;
+    if (imp > 0) {
+      glow(c, m.x, m.y, 400 * imp, '#ff6ab8', imp);
+      fill(c, s, '#ff6ab8', 0.26 * imp);
+    }
   },
 
   copies(c, t, s) {
