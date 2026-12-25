@@ -50,6 +50,24 @@
           <span id="cam-warn-text"></span>
           <button type="button" id="cam-retake">Retake room</button>
         </div>
+        <div class="gest-bar" id="gest-bar" hidden>
+          <div class="gest-top">
+            <span class="gest-state" id="gest-state">idle</span>
+            <strong id="gest-name">Spark portal</strong>
+            <span class="gest-hint" id="gest-hint"></span>
+            <button type="button" id="gest-arm" aria-pressed="false">Arm</button>
+          </div>
+          <div class="gest-meters">
+            <div class="gest-track" title="Live gesture confidence">
+              <div class="gest-fill conf" id="gest-conf"></div>
+              <i class="gest-thresh" title="Charge threshold"></i>
+            </div>
+            <div class="gest-track charge" title="Hold-to-fire charge">
+              <div class="gest-fill chg" id="gest-charge"></div>
+            </div>
+            <span class="gest-pct" id="gest-pct">0%</span>
+          </div>
+        </div>
       </div>
       <aside id="panel"></aside>
     </main>

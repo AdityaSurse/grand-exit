@@ -387,7 +387,7 @@ x-frame-options: SAMEORIGIN
 | **3** | **Camera swap** | Page-world `getUserMedia` bridge feeding a processed `Canvas` `MediaStream` into Google Meet | **Done** |
 | **4** | **Tracking** | Local `@mediapipe/tasks-vision` integration for hands, face, and person segmentation with smoothing | **Done** |
 | **5** | **Clean room and vanish** | Empty-chair background plate capture, feathering mask, vanish state, and reappear transition | **Done** |
-| **6** | **Gesture engine** | Pose & motion recognizers, hold-to-charge meter, debouncing, cooldowns, and state machine | Planned |
+| **6** | **Gesture engine** | Pose & motion recognizers, hold-to-charge meter, debouncing, cooldowns, and state machine | **Done** |
 | **7** | **Effects and Ash snap** | Shared Canvas 2D compositor, particle pool, audio/timing hooks, and complete *Ash snap* vertical slice | Planned |
 | **8** | **Heroes** | Build all 8 hero powers (`optic`, `portal`, `fade`, `slash`, `strike`, `rings`, `yank`, `blast`) | Planned |
 | **9** | **Villains** | Build remaining 7 villain powers (`pyre`, `crush`, `copies`, `tide`, `smoke`, `cards`, `blur`) | Planned |

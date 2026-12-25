@@ -8,6 +8,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && vite build --config vite.config.camera.ts && vite build --config vite.config.bridge.ts",
+    "test": "esbuild tests/engine.test.ts --bundle --platform=node --format=esm --outfile=dist-test/engine.test.mjs && node --test dist-test/engine.test.mjs && rm -rf dist-test",
     "preview": "vite preview"
   },
   "devDependencies": {

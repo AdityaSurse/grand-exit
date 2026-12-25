@@ -21,6 +21,26 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
 .cam-warn{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding:8px 12px;border-radius:6px;background:rgba(255,212,0,.14);border:1px solid #ffd400;color:#ffd400;font-size:13px;font-weight:600}
 .cam-warn button{font:700 12px/1 "Familjen Grotesk",system-ui,sans-serif;background:#ffd400;color:#14110f;border:0;border-radius:4px;padding:7px 10px;cursor:pointer;flex:none}
 .cam-warn[hidden]{display:none}
+.gest-bar{margin-top:8px;padding:10px 12px;border-radius:8px;background:#26272c;border:1px solid #3c3e47;display:grid;gap:8px;font-size:13px}
+.gest-bar[hidden]{display:none}
+.gest-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gest-state{text-transform:uppercase;letter-spacing:.04em;font:700 11px/1 "Familjen Grotesk",system-ui,sans-serif;padding:4px 8px;border-radius:4px;background:#475569;color:#fff}
+.gest-state[data-state=armed]{background:#2563eb}
+.gest-state[data-state=charging]{background:#f59e0b;color:#14110f}
+.gest-state[data-state=firing]{background:#ef4444}
+.gest-state[data-state=vanished]{background:#7c3aed}
+.gest-state[data-state=reappearing]{background:#10b981;color:#052e16}
+.gest-state[data-state=left_call]{background:#0f172a;color:#f87171}
+.gest-hint{color:#b8bac4;flex:1;min-width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gest-top button{font:700 12px/1 "Familjen Grotesk",system-ui,sans-serif;background:#ffd400;color:#14110f;border:0;border-radius:4px;padding:7px 12px;cursor:pointer}
+.gest-top button[aria-pressed=true]{background:#475569;color:#fff}
+.gest-meters{display:grid;grid-template-columns:1fr 1fr 42px;gap:8px;align-items:center}
+.gest-track{position:relative;height:10px;border-radius:99px;background:#141518;overflow:hidden}
+.gest-fill{height:100%;width:0%;transition:width .06s linear}
+.gest-fill.conf{background:#38bdf8}
+.gest-fill.chg{background:#7df03a}
+.gest-thresh{position:absolute;top:0;bottom:0;left:58%;width:2px;background:#ffd400;opacity:.85}
+.gest-pct{text-align:right;font-variant-numeric:tabular-nums;color:#f4f2ee;font-weight:700}
 .cam-err{color:#ff8a80;font-weight:600}
 .tag{position:absolute;left:14px;bottom:12px;font-weight:600;background:rgba(20,17,15,.72);padding:3px 10px;border-radius:6px;font-size:14px}
 .say{position:absolute;left:50%;top:18px;translate:-50% 0;background:#14110f;color:#ffd400;font-weight:700;padding:9px 18px;transform:skewX(-10deg);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}

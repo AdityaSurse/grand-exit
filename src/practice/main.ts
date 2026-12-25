@@ -8,6 +8,7 @@ import {
   RoomVanisher
 } from '../background';
 import { wrapVideoStream, type PipelineStats, type WrappedStream } from '../camera';
+import { PowerStateMachine } from '../engine';
 import {
   createTrackerBridge,
   drawDebugOverlay,
@@ -139,10 +140,13 @@ const anim = (ms: number, step: (t: number) => void, done: () => void): void => 
 
 const fire = (p: Power): void => {
   if (webcamMode) {
-    say('Webcam passthrough active — tracking & effects connect in Phase 4–5');
-    setTimeout(() => {
-      if (webcamMode) say('');
-    }, 2200);
+    machine.selectPower(p.id);
+    if (machine.getState() === 'idle') machine.arm();
+    const ok = machine.manualFire(performance.now(), roomPlate.hasPlate());
+    if (!ok && !roomPlate.hasPlate()) {
+      say('Capture an empty room first before firing a power');
+    }
+    syncGestureUi();
     return;
   }
   if (state === 'capture') return;
@@ -183,7 +187,18 @@ const fire = (p: Power): void => {
 };
 
 const back = (): void => {
-  if (webcamMode) return;
+  if (webcamMode) {
+    if (machine.getState() === 'left_call') {
+      machine.rejoin(performance.now());
+    } else {
+      machine.reappear(performance.now());
+    }
+    $('left').hidden = true;
+    shock(false);
+    panel.mode('ready');
+    syncGestureUi();
+    return;
+  }
   if (state !== 'gone') return;
   $('left').hidden = true;
   state = 'here';
@@ -266,6 +281,10 @@ const panel = createPanel($('panel'), {
   fire,
   back,
   capture,
+  select: (id) => {
+    machine.selectPower(id);
+    syncGestureUi();
+  },
   leave: (v) => {
     leaveAfter = v;
   },
@@ -347,10 +366,78 @@ const camWarn = $('cam-warn');
 const camWarnText = $('cam-warn-text');
 const camRetake = $<HTMLButtonElement>('cam-retake');
 const camErr = $('cam-err');
+const gestBar = $('gest-bar');
+const gestStateEl = $('gest-state');
+const gestNameEl = $('gest-name');
+const gestHintEl = $('gest-hint');
+const gestArmBtn = $<HTMLButtonElement>('gest-arm');
+const gestConfEl = $('gest-conf');
+const gestChargeEl = $('gest-charge');
+const gestPctEl = $('gest-pct');
 
 const roomPlate = new RoomPlate();
 const roomVanisher = new RoomVanisher();
 const driftMonitor = new DriftMonitor();
+const machine = new PowerStateMachine(panel.current().id);
+
+machine.onEvent((ev) => {
+  if (!webcamMode) return;
+  if (ev.type === 'need_room') {
+    say('Capture an empty room first before firing a power');
+    showCamError('No room saved — click Capture room first.');
+    setTimeout(() => {
+      if (webcamMode && $('say').textContent?.includes('Capture an empty room')) say('');
+    }, 3200);
+  } else if (ev.type === 'fired') {
+    showCamError('');
+    panel.mode('firing');
+    shock(false);
+    say(panel.current().gesture);
+  } else if (ev.type === 'cancelled') {
+    panel.mode('ready');
+    say('');
+  } else if (ev.type === 'vanished') {
+    panel.mode('gone');
+    say('');
+    shock(true);
+    if (leaveAfter) {
+      setTimeout(() => {
+        if (webcamMode && machine.getState() === 'vanished') {
+          machine.leaveCall();
+        }
+      }, 900);
+    }
+  } else if (ev.type === 'left_call') {
+    $('left').hidden = false;
+  } else if (ev.type === 'reappeared') {
+    $('left').hidden = true;
+    shock(false);
+    panel.mode('ready');
+  }
+  syncGestureUi();
+});
+
+const syncGestureUi = (): void => {
+  gestBar.hidden = !webcamMode;
+  if (!webcamMode) return;
+  const snap = machine.getSnapshot(performance.now());
+  gestStateEl.textContent = snap.state.replace('_', ' ');
+  gestStateEl.dataset.state = snap.state;
+  gestNameEl.textContent = panel.current().name;
+  gestHintEl.textContent =
+    snap.cooldownRemainingMs > 0
+      ? `Cooldown ${(snap.cooldownRemainingMs / 1000).toFixed(1)}s`
+      : snap.detail || panel.current().gesture;
+  const armed = snap.state !== 'idle';
+  gestArmBtn.textContent = armed ? 'Disarm' : 'Arm';
+  gestArmBtn.setAttribute('aria-pressed', String(armed));
+  gestConfEl.style.width = `${Math.round(snap.confidence * 100)}%`;
+  gestChargeEl.style.width = `${Math.round(snap.charge * 100)}%`;
+  gestPctEl.textContent = `${Math.round(snap.confidence * 100)}%`;
+  if (snap.state === 'firing') {
+    panel.progress(snap.firingProgress);
+  }
+};
 
 let webcamMode = false;
 let activeWrapped: WrappedStream | null = null;
@@ -491,6 +578,10 @@ const ensureTracker = (): TrackerBridge => {
         latestMask?.close();
         latestMask = maskBitmap;
       }
+      if (webcamMode && state !== 'capture') {
+        machine.updateTracking(result, roomPlate.hasPlate());
+        syncGestureUi();
+      }
     },
     onError: (msg) => {
       trackerStatus = 'error';
@@ -537,7 +628,9 @@ const stopWebcam = (): void => {
   camStats.hidden = true;
   roomPlate.clear();
   driftMonitor.reset();
+  machine.disarm();
   syncRoomControls();
+  syncGestureUi();
   $('count').hidden = true;
   disposeTracker();
   say('');
@@ -584,6 +677,18 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
           roomPlate.ingestFrame(source, width, height, latestTracking, latestMask);
         }
 
+        machine.tick(timestampMs);
+        const snap = machine.getSnapshot(timestampMs);
+        const autoVanish =
+          snap.state === 'firing'
+            ? snap.firingProgress
+            : snap.state === 'vanished' || snap.state === 'left_call'
+              ? 1
+              : snap.state === 'reappearing'
+                ? 1 - snap.reappearProgress
+                : 0;
+        const effectiveVanish = Math.max(vanishAmount, autoVanish);
+
         const plateCanvas = roomPlate.getCanvas();
         const plateRef = roomPlate.getReference();
 
@@ -599,7 +704,7 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
             source,
             plateCanvas,
             latestMask,
-            vanishAmount,
+            effectiveVanish,
             width,
             height,
             gains
@@ -642,7 +747,10 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
     camStop.hidden = false;
     setDebugControlsVisible(true);
     camStats.hidden = false;
+    machine.selectPower(panel.current().id);
+    machine.arm();
     syncRoomControls();
+    syncGestureUi();
 
     const initialStats = wrapped.getStats();
     if (initialStats) camStats.textContent = formatStats(initialStats);
@@ -674,6 +782,15 @@ camMute.onclick = () => {
   const muted = !track.enabled;
   camMute.textContent = muted ? 'Unmute video' : 'Mute video';
   camMute.setAttribute('aria-pressed', String(muted));
+};
+
+gestArmBtn.onclick = () => {
+  if (machine.getState() === 'idle') {
+    machine.arm();
+  } else {
+    machine.disarm();
+  }
+  syncGestureUi();
 };
 
 camCapture.onclick = () => {
