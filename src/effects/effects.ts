@@ -612,27 +612,53 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     const on = seg(t, 0.24, 0.3);
     const b = eOut(seg(t, 0.38, 0.5));
     const up = eIn(seg(t, 0.5, 0.84));
-    const off = seg(t, 0.84, 1);
+    const off = seg(t, 0.84, 0.99);
     const m = mid(s);
     const w = 250 * b * (1 - eIn(off));
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const streakCount = max(14, floor(40 * qScale));
+    const beamColors = ['#ff5148', '#ffb52e', '#fff36b', '#6be88a', '#4fb4ff', '#8a6bff'];
 
-    if (b > 0) {
+    // 1. Back depth layer: electric sky glow + full rainbow column BEHIND the person.
+    if (on > 0 && off < 1) {
+      glow(c, m.x, m.y, 340 * (1 - off), '#58a6ff', 0.26 * on * (1 - off));
+    }
+    if (b > 0 && w > 1) {
       c.save();
-      ['#ff5148', '#ffb52e', '#fff36b', '#6be88a', '#4fb4ff', '#8a6bff'].forEach((col, i) => {
-        c.globalAlpha = 0.62;
+      beamColors.forEach((col, i) => {
+        c.globalAlpha = 0.58 * (1 - off * 0.25);
         c.fillStyle = col;
         c.fillRect(m.x - w + (i * w) / 3, 0, w / 3 + 1, s.H);
       });
+      c.restore();
+    }
+
+    // 2. Person layer with electric blue rim highlight, lifting straight up inside the beam.
+    if (up < 1) {
+      me(c, s, 1 - seg(up, 0.85, 1), 0, -up * 780, 1 - 0.3 * up, 1 + 0.5 * up);
+      if (on > 0 && up < 0.35) {
+        const rim = tint(s, '#7cc0ff', 0.38 * on).canvas;
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = 0.55 * (1 - up * 2.8);
+        c.drawImage(rim, 0, -up * 780);
+        c.restore();
+      }
+    }
+
+    // 3. Front depth layer: rising beam streaks + crackling lightning bolts hitting the raised hand.
+    if (b > 0 && w > 1) {
+      c.save();
       c.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < streakCount; i++) {
         const q = (R(i) - t * 3 * (0.6 + R(i + 5)) + 9) % 1;
-        c.globalAlpha = 0.7;
+        c.globalAlpha = 0.72 * (1 - off);
         c.fillStyle = '#fff';
         c.fillRect(m.x - w + R(i + 80) * w * 2, q * s.H, 3, 60);
       }
       c.restore();
     }
-    if (up < 1) me(c, s, 1, 0, -up * 760, 1 - 0.3 * up, 1 + 0.5 * up);
+
     if (on > 0 && t < 0.6) {
       const k = floor((t * 60) / 3);
       bolt(c, h.x + (R(k) - 0.5) * 300, -10, h.x, h.y, k, 6, '#58a6ff');
@@ -640,7 +666,10 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
       glow(c, h.x, h.y, 190, '#7cc0ff');
       fill(c, s, '#dcebff', 0.34 * R(k + 3));
     }
-    if (b > 0) glow(c, m.x, s.H, 330 * b * (1 - off), '#fff', 0.8);
+
+    if (b > 0 && off < 1) {
+      glow(c, m.x, s.H, 330 * b * (1 - off), '#fff', 0.8 * (1 - off));
+    }
   },
 
   rings(c, t, s) {
