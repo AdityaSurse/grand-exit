@@ -528,17 +528,27 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     const fall = seg(t, 0.46, 0.96);
     const m = mid(s);
     const A = -0.5;
+    const sweepSign = s.hand.x >= m.x ? 1 : -1;
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const slashFade = 1 - seg(t, 0.46, 0.66);
 
+    // 1. Back depth layer: hot golden slice bloom BEHIND the person mask.
+    if (cut > 0 && slashFade > 0) {
+      glow(c, m.x, m.y, max(s.body.w, s.body.h) * 0.72, '#ffcf1a', 0.32 * bump(cut) * slashFade);
+    }
+
+    // 2. Person layer: whole before cut, then 4 angled slices separating and falling cleanly away.
     if (cut < 1) {
       me(c, s);
-    } else {
+    } else if (fall < 1) {
       const b = [-900, -85, 5, 95, 900];
+      const sliceAlpha = 1 - seg(fall, 0.78, 1);
       for (let i = 0; i < 4; i++) {
         const g = eIn(fall) * (1 + i * 0.12);
         c.save();
-        c.globalAlpha = 1 - seg(fall, 0.8, 1);
+        c.globalAlpha = sliceAlpha;
         c.translate(m.x, m.y);
-        c.translate((i - 1.5) * 74 * eOut(fall), 720 * g);
+        c.translate((i - 1.5) * 74 * eOut(fall), 760 * g);
         c.rotate((i - 1.5) * 0.34 * fall);
         c.rotate(A);
         c.beginPath();
@@ -550,17 +560,18 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
       }
     }
 
+    // 3. Front depth layer: 3 tapered claw streaks + flying sparks across the front.
+    const sparkCount = max(8, floor(24 * qScale));
     for (let i = 0; i < 3; i++) {
       const q = seg(cut, i * 0.2, i * 0.2 + 0.55);
-      const a = 1 - seg(t, 0.46, 0.66);
-      if (q <= 0 || a <= 0) continue;
+      if (q <= 0 || slashFade <= 0) continue;
       c.save();
-      c.globalAlpha = a;
+      c.globalAlpha = slashFade;
       c.translate(m.x, m.y);
       c.rotate(A);
       c.translate(0, -85 + i * 90);
-      const x0 = 520;
-      const x1 = 520 - 1040 * eOut(q);
+      const x0 = 520 * sweepSign;
+      const x1 = x0 - 1040 * sweepSign * eOut(q);
       const bladePasses: readonly [number, string][] = [
         [17, '#ffcf1a'],
         [8, '#fff']
@@ -575,6 +586,24 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
       }
       c.restore();
     }
+
+    if (cut > 0.15 && slashFade > 0) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < sparkCount; i++) {
+        const sp = seg(t, 0.28 + R(i) * 0.1, 0.65);
+        if (sp <= 0 || sp >= 1) continue;
+        const lane = (i % 3) - 1;
+        const u = (R(i + 20) - 0.5) * 420;
+        const px = m.x + u * cos(A) - lane * 90 * sin(A) + (R(i + 5) - 0.5) * 140 * sp;
+        const py = m.y + u * sin(A) + lane * 90 * cos(A) + 90 * sp * sp - (R(i + 9) * 80) * sp;
+        c.globalAlpha = (1 - sp) * slashFade;
+        c.fillStyle = i % 2 ? '#ffcf1a' : '#fff';
+        disc(c, px, py, 2.5 + 2.5 * (1 - sp));
+      }
+      c.restore();
+    }
+
     fill(c, s, '#fff', 0.5 * bump(seg(t, 0.36, 0.46)));
   },
 
