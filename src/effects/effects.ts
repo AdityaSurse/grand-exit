@@ -494,33 +494,62 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   fade(c, t, s) {
-    const f = seg(t, 0.22, 0.95);
-    const h = 6;
-    const a = 1 - eIO(seg(t, 0.45, 0.95));
+    const f = seg(t, 0.2, 0.94);
+    const a = 1 - eIO(seg(t, 0.45, 0.94));
+    const endFade = 1 - seg(t, 0.92, 0.99);
     const e = s.eyes;
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const h = qScale >= 0.75 ? 6 : 10;
+    const ringCount = max(4, floor(7 * qScale));
+    const waveFade = bump(seg(t, 0.08, 0.99)) * endFade;
 
-    for (let y = 0; y < s.H; y += h) {
-      const o = sin(y * 0.035 + t * 34) * 46 * f * f + sin(y * 0.11 - t * 50) * 14 * f;
-      c.globalAlpha = a;
-      c.drawImage(s.cut, 0, y, s.W, h, o, y, s.W, h);
-      if (f > 0.1) {
-        c.globalAlpha = a * 0.3;
-        c.drawImage(s.cut, 0, y, s.W, h, -o * 1.8, y, s.W, h);
+    const drawRipples = (front: boolean): void => {
+      if (waveFade <= 0) return;
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < ringCount; i++) {
+        if ((i % 2 === 1) !== front) continue;
+        const q = (t * 2.2 + i / ringCount) % 1;
+        c.globalAlpha = (1 - q) * (front ? 0.75 : 0.42) * waveFade;
+        c.strokeStyle = i % 2 ? '#a8c4ff' : '#fff';
+        c.lineWidth = (front ? 9 : 6) * (1 - q) + 1;
+        c.beginPath();
+        c.ellipse(e.x, e.y, 60 + q * 520, 50 + q * 400, 0, 0, TAU);
+        c.stroke();
       }
+      c.restore();
+    };
+
+    // 1. Back depth layer: ambient psychic glow + rear ripple rings BEHIND the person mask.
+    if (waveFade > 0) {
+      glow(c, e.x, e.y, 260 * (0.6 + 0.5 * f), '#a8c4ff', 0.25 * waveFade);
+      drawRipples(false);
     }
-    c.globalAlpha = 1;
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 7; i++) {
-      const q = (t * 2.2 + i / 7) % 1;
-      c.globalAlpha = (1 - q) * 0.75 * bump(seg(t, 0.08, 1));
-      c.strokeStyle = i % 2 ? '#a8c4ff' : '#fff';
-      c.lineWidth = 9 * (1 - q) + 1;
-      c.beginPath();
-      c.ellipse(e.x, e.y, 60 + q * 520, 50 + q * 400, 0, 0, TAU);
-      c.stroke();
+
+    // 2. Person layer: horizontal thought-ripple bend + ghostly echo fading cleanly to zero.
+    if (a > 0.005) {
+      for (let y = 0; y < s.H; y += h) {
+        const o = sin(y * 0.035 + t * 34) * 46 * f * f + sin(y * 0.11 - t * 50) * 14 * f;
+        c.globalAlpha = a;
+        c.drawImage(s.cut, 0, y, s.W, h, o, y, s.W, h);
+        if (f > 0.1) {
+          c.globalAlpha = a * 0.3;
+          c.drawImage(s.cut, 0, y, s.W, h, -o * 1.8, y, s.W, h);
+        }
+      }
+      c.globalAlpha = 1;
     }
-    c.restore();
+
+    // 3. Front depth layer: crisp expanding psychic rings + subtle temple glints IN FRONT.
+    if (waveFade > 0 && t < 0.55) {
+      const l = s.leftEye ?? { x: e.x - 20, y: e.y };
+      const r = s.rightEye ?? { x: e.x + 20, y: e.y };
+      const d = max(24, hypot(r.x - l.x, r.y - l.y));
+      const tGlow = 0.55 * bump(seg(t, 0.06, 0.55));
+      glow(c, l.x - d * 0.65, l.y, 52, '#a8c4ff', tGlow);
+      glow(c, r.x + d * 0.65, r.y, 52, '#a8c4ff', tGlow);
+    }
+    drawRipples(true);
   },
 
   slash(c, t, s) {
