@@ -1460,43 +1460,89 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
 
   smoke(c, t, s) {
     const m = mid(s);
-    const th = seg(t, 0.24, 0.46);
-    const b = seg(t, 0.46, 1);
+    const th = seg(t, 0.22, 0.48);
+    const b = seg(t, 0.48, 0.995);
+    const endFade = 1 - seg(t, 0.93, 0.995);
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const smokeCount = max(24, floor(110 * qScale));
+    const colors = ['#3f8f2a', '#6fce35', '#a7ee5a', '#2a6424', '#57b32f'];
 
-    if (t < 0.63) me(c, s);
+    // 1. Heavy villain atmosphere: darkened forest-black vignette.
+    fill(c, s, '#071206', bump(seg(t, 0.08, 0.98)) * 0.42 * endFade);
+
+    const drawSmoke = (front: boolean): void => {
+      if (b <= 0 || endFade <= 0) return;
+      for (let i = 0; i < smokeCount; i++) {
+        // Dark dense plumes expand behind; brighter lime billows wrap across the front.
+        const isFront = i % 5 !== 0 && i % 5 !== 3;
+        if (isFront !== front) continue;
+        const d = R(i) * 0.16;
+        const q = seg(b, d, d + 0.84);
+        const a = R(i + 20) * TAU;
+        const r = eOut(min(1, q * 1.5));
+        if (q <= 0 || q >= 1) continue;
+        c.globalAlpha = (front ? 0.84 : 0.72) * (1 - eIn(q)) * endFade;
+        c.fillStyle = colors[i % 5];
+        disc(
+          c,
+          m.x + cos(a) * r * 310 * R(i + 3),
+          m.y + 90 + sin(a) * r * 290 * R(i + 5) - 155 * q * R(i + 2),
+          34 + 108 * r * (0.4 + 0.6 * R(i + 6))
+        );
+      }
+      c.globalAlpha = 1;
+    };
+
+    // 2. Back depth layer: dark outer billows BEHIND the person mask.
+    drawSmoke(false);
+
+    // 3. Person layer with warm toss rim & green detonation bounce, hidden cleanly inside the peak cloud.
+    if (t < 0.64) {
+      const personFade = 1 - eIn(seg(t, 0.56, 0.64));
+      me(c, s, personFade);
+      if (th > 0 && th < 1) {
+        const rim = tint(s, '#ff9a1f', 0.22 * bump(th)).canvas;
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = 0.45 * personFade;
+        c.drawImage(rim, 0, 0);
+        c.restore();
+      }
+    }
+
+    // 4. Front depth layer: tossed glowing orb, heavy impact flash/ring, and foreground billows.
     if (th > 0 && th < 1) {
       const x = s.hand.x + (m.x - s.hand.x) * th;
       const y = s.hand.y + (s.H - 60 - s.hand.y) * th - 190 * bump(th);
       c.save();
       c.translate(x, y);
       c.rotate(th * 14);
-      glow(c, 0, 0, 90, '#ff9a1f');
+      glow(c, 0, 0, 96, '#ff9a1f');
       c.fillStyle = '#ff8a14';
       disc(c, 0, 0, 24);
       c.fillStyle = '#ffe27a';
       c.fillRect(-12, -5, 24, 10);
       c.restore();
     }
-    if (b > 0) {
-      glow(c, m.x, s.H - 80, 640 * bump(seg(t, 0.45, 0.6)), '#c8ff5a');
-      const colors = ['#3f8f2a', '#6fce35', '#a7ee5a', '#2a6424', '#57b32f'];
-      const smokeCount = max(24, floor(110 * max(0.4, min(1, s.quality ?? 1))));
-      for (let i = 0; i < smokeCount; i++) {
-        const d = R(i) * 0.16;
-        const q = seg(b, d, d + 0.84);
-        const a = R(i + 20) * TAU;
-        const r = eOut(min(1, q * 1.5));
-        if (q <= 0 || q >= 1) continue;
-        c.globalAlpha = 0.82 * (1 - eIn(q));
-        c.fillStyle = colors[i % 5];
-        disc(
-          c,
-          m.x + cos(a) * r * 300 * R(i + 3),
-          m.y + 90 + sin(a) * r * 290 * R(i + 5) - 150 * q * R(i + 2),
-          34 + 104 * r * (0.4 + 0.6 * R(i + 6))
-        );
+
+    if (b > 0 && endFade > 0) {
+      const imp = bump(seg(t, 0.47, 0.64)) * endFade;
+      if (imp > 0) {
+        glow(c, m.x, s.H - 80, 680 * imp, '#c8ff5a', imp);
+        fill(c, s, '#b8ff52', 0.26 * imp);
+        const ring = seg(t, 0.47, 0.68);
+        if (ring < 1) {
+          c.save();
+          c.globalAlpha = (1 - ring) * 0.75 * endFade;
+          c.strokeStyle = '#c8ff5a';
+          c.lineWidth = 18 * (1 - ring) + 2;
+          c.beginPath();
+          c.arc(m.x, s.H - 60, 40 + 620 * eOut(ring), 0, TAU);
+          c.stroke();
+          c.restore();
+        }
       }
-      c.globalAlpha = 1;
+      drawSmoke(true);
     }
   },
 
