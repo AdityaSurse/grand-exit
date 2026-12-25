@@ -287,7 +287,45 @@ export class EffectRunner {
       }
       this.state.delayedCuts = [this.delayRing[0], this.delayRing[1]];
     }
+    this.extractMaskEdges();
     this.state.cut = this.liveCutCanvas;
+  }
+
+  private extractMaskEdges(): void {
+    const step = 18;
+    const data = this.liveCutCtx.getImageData(0, 0, REF_W, REF_H).data;
+    const cx = this.state.body.x + this.state.body.w * 0.5;
+    const cy = this.state.body.y + this.state.body.h * 0.55;
+    const edges: Array<{ x: number; y: number; nx: number; ny: number }> = [];
+
+    for (let y = step; y < REF_H - step; y += step) {
+      for (let x = step; x < REF_W - step; x += step) {
+        const a = data[(y * REF_W + x) * 4 + 3];
+        if (a < 110) continue;
+        // Boundary pixel if any cardinal neighbor is outside the person mask.
+        const up = data[((y - step) * REF_W + x) * 4 + 3];
+        const dn = data[((y + step) * REF_W + x) * 4 + 3];
+        const lt = data[(y * REF_W + (x - step)) * 4 + 3];
+        const rt = data[(y * REF_W + (x + step)) * 4 + 3];
+        if (up < 80 || dn < 80 || lt < 80 || rt < 80) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          edges.push({ x, y, nx: dx / len, ny: dy / len });
+        }
+      }
+    }
+
+    // Evenly subsample up to 24 silhouette edge points for fast, balanced tendril distribution.
+    if (edges.length <= 24) {
+      this.state.maskEdges = edges;
+      return;
+    }
+    const sampled: Array<{ x: number; y: number; nx: number; ny: number }> = [];
+    for (let i = 0; i < 24; i++) {
+      sampled.push(edges[Math.floor((i * edges.length) / 24)]);
+    }
+    this.state.maskEdges = sampled;
   }
 
   /**

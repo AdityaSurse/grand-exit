@@ -63,6 +63,8 @@ export interface EffectState {
   opticBurn?: number;
   /** Optional delayed live-video cutouts [~180ms behind, ~360ms behind] for False copies. */
   delayedCuts?: readonly HTMLCanvasElement[];
+  /** Optional outward-pointing silhouette edge anchors extracted from the mask for Black tide. */
+  maskEdges?: readonly { x: number; y: number; nx: number; ny: number }[];
   /** Optional quality scale [0.4..1]. Drops below 1 when FPS < 24 to simplify particles. */
   quality?: number;
   tmp(): CanvasRenderingContext2D;
@@ -1293,12 +1295,91 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   tide(c, t, s) {
-    const r = eIO(seg(t, 0.18, 0.62));
-    const dr = eIn(seg(t, 0.68, 0.96));
+    const r = eIO(seg(t, 0.16, 0.66));
+    const dr = eIn(seg(t, 0.72, 0.96));
+    const endFade = 1 - seg(t, 0.94, 0.995);
     const b = s.body;
-    const top = s.H - (s.H - b.y + 40) * r;
-    const x = s.tmp();
+    const cx = b.x + b.w / 2;
+    const top = s.H - (s.H - b.y + 44) * r;
+    const qScale = max(0.4, min(1, s.quality ?? 1));
 
+    // 1. Heavy villain atmosphere: darkened obsidian-violet vignette.
+    fill(c, s, '#07020e', bump(seg(t, 0.08, 0.98)) * 0.46 * endFade);
+
+    // Prepare fallback anchors along body silhouette if maskEdges weren't extracted yet.
+    const edges = s.maskEdges && s.maskEdges.length > 0
+      ? s.maskEdges
+      : Array.from({ length: 14 }, (_, i) => {
+          const leftSide = i % 2 === 0;
+          const u = (floor(i / 2) + 0.5) / 7;
+          return {
+            x: leftSide ? b.x + b.w * 0.14 : b.x + b.w * 0.86,
+            y: b.y + u * b.h,
+            nx: leftSide ? -1 : 1,
+            ny: -0.35 - 0.35 * (1 - u)
+          };
+        });
+
+    const tendrilCount = max(8, floor(min(edges.length, 18) * qScale));
+
+    const drawTendrils = (front: boolean): void => {
+      if (endFade <= 0) return;
+      c.save();
+      c.lineCap = 'round';
+      for (let i = 0; i < tendrilCount; i++) {
+        if ((i % 3 === 0) !== front) continue;
+        const idx = floor((i / max(1, tendrilCount)) * edges.length);
+        const anchor = edges[idx];
+        const q = bump(seg(t, 0.14 + R(i) * 0.18, 0.84));
+        if (q <= 0) continue;
+        const reach = (110 + 130 * R(i + 4)) * q * (1 - dr * 0.7);
+        const nLen = max(0.01, hypot(anchor.nx, anchor.ny));
+        const ox = anchor.nx / nLen;
+        const oy = anchor.ny / nLen;
+        // Perpendicular tangent for writhing curl.
+        const tx = -oy;
+        const ty = ox;
+
+        let px = anchor.x;
+        let py = anchor.y + dr * (s.H - anchor.y) * 0.9;
+        for (let k = 1; k <= 10; k++) {
+          const u = k / 10;
+          const wave = sin(u * 6.5 + t * 19 + i * 1.7) * 28 * u;
+          const nx = anchor.x + ox * reach * u + tx * wave;
+          const ny =
+            anchor.y +
+            dr * (s.H - anchor.y) * 0.9 +
+            oy * reach * u +
+            ty * wave -
+            34 * u * u;
+          c.strokeStyle = '#0b0611';
+          c.lineWidth = (20 * (1 - u) + 3) * (0.7 + 0.3 * q);
+          c.globalAlpha = endFade;
+          c.beginPath();
+          c.moveTo(px, py);
+          c.lineTo(nx, ny);
+          c.stroke();
+
+          if (k % 3 === 0 && u < 0.75) {
+            c.strokeStyle = 'rgba(185, 130, 255, 0.28)';
+            c.lineWidth = max(1.5, 4 * (1 - u));
+            c.beginPath();
+            c.moveTo(px, py);
+            c.lineTo(nx, ny);
+            c.stroke();
+          }
+          px = nx;
+          py = ny;
+        }
+      }
+      c.restore();
+    };
+
+    // 2. Back depth layer: tendrils erupting outward from the real body mask edge BEHIND you.
+    drawTendrils(false);
+
+    // 3. Person layer coated by rising glossy black living ink, then draining into the floor.
+    const x = s.tmp();
     x.drawImage(s.cut, 0, 0);
     x.globalCompositeOperation = 'source-atop';
     x.fillStyle = '#0b0611';
@@ -1313,8 +1394,8 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     }
     x.lineTo(s.W, s.H);
     x.fill();
-    for (let i = 0; i < 16; i++) {
-      x.fillStyle = 'rgba(190,150,255,.32)';
+    for (let i = 0; i < 18; i++) {
+      x.fillStyle = 'rgba(190,150,255,.36)';
       const X = b.x + R(i) * b.w;
       const Y = top + 40 + R(i + 7) * (s.H - top);
       x.beginPath();
@@ -1322,43 +1403,30 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
       x.fill();
     }
     if (dr < 1) {
-      const cx = b.x + b.w / 2;
       c.save();
+      c.globalAlpha = endFade;
       c.translate(cx, s.H);
-      c.scale(1 + 0.9 * dr, 1 - dr);
+      c.scale(1 + 0.92 * dr, 1 - dr);
       c.drawImage(x.canvas, -cx, -s.H);
       c.restore();
     }
-    c.fillStyle = '#0b0611';
-    const pud = r * (1 - eIn(seg(t, 0.86, 1)));
-    c.beginPath();
-    c.ellipse(b.x + b.w / 2, s.H + 6, (b.w * 0.7 + 260 * dr) * pud, 46 * pud, 0, 0, TAU);
-    c.fill();
-    c.save();
-    c.lineCap = 'round';
-    c.strokeStyle = '#0b0611';
-    for (let i = 0; i < 12; i++) {
-      const q = bump(seg(t, 0.16 + R(i) * 0.12, 0.74));
-      const a = i % 2 ? 1 : -1;
-      const X = b.x + b.w / 2 + a * (b.w * 0.42 + 30 * R(i + 2));
-      const L = 230 * q * (0.5 + R(i + 4));
-      if (q <= 0) continue;
-      let px = X;
-      let py = s.H;
-      for (let k = 1; k <= 12; k++) {
-        const u = k / 12;
-        const nx = X + a * (90 * sin(u * 3 + i) - 60 * u) + 26 * sin(u * 7 + t * 22 + i);
-        const ny = s.H - L * u * 1.7;
-        c.lineWidth = 26 * (1 - u) + 3;
-        c.beginPath();
-        c.moveTo(px, py);
-        c.lineTo(nx, ny);
-        c.stroke();
-        px = nx;
-        py = ny;
-      }
+
+    // Expanding floor ink puddle draining to zero.
+    const pud = r * (1 - eIn(seg(t, 0.88, 0.995)));
+    if (pud > 0.01) {
+      c.save();
+      c.globalAlpha = endFade;
+      c.fillStyle = '#0b0611';
+      c.beginPath();
+      c.ellipse(cx, s.H + 6, (b.w * 0.72 + 280 * dr) * pud, 46 * pud, 0, 0, TAU);
+      c.fill();
+      c.restore();
     }
-    c.restore();
+
+    // 4. Front depth layer: writhing glossy tendrils whipping across the front of your silhouette.
+    drawTendrils(true);
+    // Heavy impact surge pulse right as ink completely consumes the head.
+    fill(c, s, '#1a0729', 0.28 * bump(seg(t, 0.62, 0.76)) * endFade);
   },
 
   smoke(c, t, s) {
