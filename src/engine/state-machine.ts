@@ -74,9 +74,9 @@ export class PowerStateMachine {
   private readonly sustainThreshold: number;
   private readonly dropGraceMs: number;
   private readonly defaultChargeMs: number;
-  private readonly cooldownMs: number;
-  private readonly firingMs: number;
-  private readonly reappearMs: number;
+  private cooldownMs: number;
+  private firingMs: number;
+  private reappearMs: number;
 
   private confidence = 0;
   private detail = '';
@@ -120,7 +120,8 @@ export class PowerStateMachine {
     return POWER_CHARGE_MS[this.powerId] ?? this.defaultChargeMs;
   }
 
-  selectPower(powerId: PowerId): void {
+  selectPower(powerId: PowerId, firingMs?: number): void {
+    if (firingMs !== undefined) this.firingMs = firingMs;
     if (this.powerId === powerId) return;
     this.powerId = powerId;
     this.history.clear();
@@ -130,6 +131,10 @@ export class PowerStateMachine {
     if (this.state === 'charging') {
       this.transition('armed');
     }
+  }
+
+  setFiringMs(ms: number): void {
+    this.firingMs = Math.max(200, ms);
   }
 
   arm(): void {

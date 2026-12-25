@@ -16,6 +16,7 @@ import {
   type TrackingResult
 } from '../tracking';
 import { EFFECTS, type EffectState } from '../effects/effects';
+import { EffectRunner } from '../effects/runtime';
 import { POWERS, powerSvg, type Power, type PowerId, type Side } from '../effects/powers';
 import { loadBundledFonts } from '../ui/fonts';
 import { createPanel, LOGO_SVG } from '../ui/panel';
@@ -140,7 +141,7 @@ const anim = (ms: number, step: (t: number) => void, done: () => void): void => 
 
 const fire = (p: Power): void => {
   if (webcamMode) {
-    machine.selectPower(p.id);
+    machine.selectPower(p.id, p.ms);
     if (machine.getState() === 'idle') machine.arm();
     const ok = machine.manualFire(performance.now(), roomPlate.hasPlate());
     if (!ok && !roomPlate.hasPlate()) {
@@ -282,7 +283,8 @@ const panel = createPanel($('panel'), {
   back,
   capture,
   select: (id) => {
-    machine.selectPower(id);
+    const matched = [...POWERS.heroes, ...POWERS.villains].find((p) => p.id === id);
+    machine.selectPower(id, matched?.ms);
     syncGestureUi();
   },
   leave: (v) => {
@@ -378,7 +380,12 @@ const gestPctEl = $('gest-pct');
 const roomPlate = new RoomPlate();
 const roomVanisher = new RoomVanisher();
 const driftMonitor = new DriftMonitor();
-const machine = new PowerStateMachine(panel.current().id);
+const effectRunner = new EffectRunner();
+const machine = new PowerStateMachine(panel.current().id, {
+  firingMs: panel.current().ms
+});
+
+let needBeginFire = false;
 
 machine.onEvent((ev) => {
   if (!webcamMode) return;
@@ -390,6 +397,7 @@ machine.onEvent((ev) => {
     }, 3200);
   } else if (ev.type === 'fired') {
     showCamError('');
+    needBeginFire = true;
     panel.mode('firing');
     shock(false);
     say(panel.current().gesture);
@@ -699,16 +707,44 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
             setDriftWarning(drift.warning);
           }
           const gains = driftMonitor.getStatus();
-          roomVanisher.vanish(
-            ctx,
-            source,
-            plateCanvas,
-            latestMask,
-            effectiveVanish,
-            width,
-            height,
-            gains
-          );
+
+          if (snap.state === 'charging') {
+            // Keep cutout and anchors live while charging.
+            effectRunner.updateLive(source, latestMask, latestTracking);
+          }
+
+          if (snap.state === 'firing') {
+            if (needBeginFire) {
+              needBeginFire = false;
+              effectRunner.beginFire(source, latestMask, latestTracking);
+            }
+            const matched = roomVanisher.getMatchedPlate(plateCanvas, width, height, gains);
+            ctx.drawImage(matched, 0, 0, width, height);
+            effectRunner.render(
+              ctx,
+              snap.powerId,
+              snap.firingProgress,
+              source,
+              latestMask,
+              latestTracking,
+              width,
+              height,
+              latestTracking?.timing.fps
+            );
+            if (snap.firingProgress > 0.34) say('');
+            if (snap.firingProgress > 0.62) shock(true);
+          } else {
+            roomVanisher.vanish(
+              ctx,
+              source,
+              plateCanvas,
+              latestMask,
+              effectiveVanish,
+              width,
+              height,
+              gains
+            );
+          }
         } else {
           ctx.drawImage(source, 0, 0, width, height);
         }
@@ -747,7 +783,7 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
     camStop.hidden = false;
     setDebugControlsVisible(true);
     camStats.hidden = false;
-    machine.selectPower(panel.current().id);
+    machine.selectPower(panel.current().id, panel.current().ms);
     machine.arm();
     syncRoomControls();
     syncGestureUi();
@@ -829,6 +865,7 @@ window.addEventListener('beforeunload', () => {
   roomPlate.clear();
   roomVanisher.dispose();
   driftMonitor.dispose();
+  effectRunner.dispose();
   disposeTracker();
 });
 

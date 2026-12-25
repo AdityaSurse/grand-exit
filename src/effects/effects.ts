@@ -25,10 +25,21 @@ export interface Bounds {
   h: number;
 }
 
-export type AshParticle = [x: number, y: number, r: number, g: number, b: number, n: number];
+export type AshParticle = [
+  x: number,
+  y: number,
+  r: number,
+  g: number,
+  b: number,
+  n: number,
+  d: number,
+  sz: number,
+  drift: number
+];
 
 export interface AshCache {
   cut: number;
+  step: number;
   L: AshParticle[];
 }
 
@@ -41,6 +52,8 @@ export interface EffectState {
   eyes: Anchor;
   body: Bounds;
   stamp: number;
+  /** Optional quality scale [0.4..1]. Drops below 1 when FPS < 24 to simplify particles. */
+  quality?: number;
   tmp(): CanvasRenderingContext2D;
   _ash?: AshCache | 0;
 }
@@ -59,6 +72,29 @@ const R = (n: number): number => {
   const v = sin(n * 127.1 + 311.7) * 43758.5453;
   return v - floor(v);
 };
+
+// Smooth 2D value noise for organic dissolve edges (no blocky grid artifacts).
+const hash2 = (ix: number, iy: number): number => {
+  const v = sin(ix * 127.1 + iy * 311.7) * 43758.5453;
+  return v - floor(v);
+};
+
+const noise2 = (x: number, y: number): number => {
+  const ix = floor(x);
+  const iy = floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy);
+  const b = hash2(ix + 1, iy);
+  const c = hash2(ix, iy + 1);
+  const d = hash2(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+};
+
+const fbm = (x: number, y: number): number =>
+  noise2(x, y) * 0.58 + noise2(x * 2.13 + 7.4, y * 2.13 - 3.1) * 0.28 + noise2(x * 4.3, y * 4.3) * 0.14;
 
 const disc = (c: CanvasRenderingContext2D, x: number, y: number, r: number): void => {
   c.beginPath();
@@ -293,7 +329,8 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
       c.ellipse(x, y, rx, ry, 0, 0, TAU);
       c.stroke();
     }
-    for (let i = 0; i < 190; i++) {
+    const pCount = (n: number): number => max(8, floor(n * max(0.4, min(1, s.quality ?? 1))));
+    for (let i = 0; i < pCount(190); i++) {
       const q = (t * 7 + R(i)) % 1;
       const a = R(i + 200) * TAU + t * 16;
       const X = x + cos(a) * rx;
@@ -623,7 +660,8 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     }
     c.save();
     c.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 230; i++) {
+    const fireCount = max(30, floor(230 * max(0.4, min(1, s.quality ?? 1))));
+    for (let i = 0; i < fireCount; i++) {
       const a = R(i) * TAU;
       const q = (t * 4.5 * (0.7 + 0.6 * R(i + 1)) + R(i + 2)) % 1;
       const close = eIO(seg(t, 0.5, 0.7));
@@ -642,63 +680,95 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   ash(c, t, s) {
-    const z = 6;
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    // Finer 3px particles at full quality; steps up to 5-7px when FPS drops below 24.
+    const z = qScale >= 0.8 ? 3 : qScale >= 0.55 ? 5 : 7;
     const m = s.body;
-    const st = seg(t, 0.3, 0.36);
+    const bw = max(1, m.w);
+    const bh = max(1, m.h);
+    const st = seg(t, 0.28, 0.36);
 
     if (t < 0.3) {
       me(c, s);
       s._ash = 0;
     } else {
-      if (!s._ash || s._ash.cut !== s.stamp) {
-        const cutCtx = s.cut.getContext('2d');
+      if (!s._ash || s._ash.cut !== s.stamp || s._ash.step !== z) {
+        const cutCtx = s.cut.getContext('2d', { willReadFrequently: true });
         const d = cutCtx ? cutCtx.getImageData(0, 0, s.W, s.H).data : new Uint8ClampedArray();
+        // Blow away from the side nearest the snapping hand.
+        const snapRight = s.hand.x >= m.x + bw * 0.5;
+        const xMin = max(0, floor(m.x / z) * z - z * 4);
+        const xMax = min(s.W, m.x + bw + z * 4);
+        const yMin = max(0, floor(m.y / z) * z - z * 4);
+        const yMax = min(s.H, m.y + bh + z * 4);
         const L: AshParticle[] = [];
-        for (let y = 0; y < s.H; y += z) {
-          for (let x = 0; x < s.W; x += z) {
-            const i = ((y + 3) * s.W + x + 3) * 4;
-            if (d[i + 3] > 120) {
-              L.push([x, y, d[i], d[i + 1], d[i + 2], R(x * 0.37 + y * 1.7)]);
+
+        for (let y = yMin; y < yMax; y += z) {
+          const sy = min(s.H - 1, y + (z >> 1));
+          for (let x = xMin; x < xMax; x += z) {
+            const sx = min(s.W - 1, x + (z >> 1));
+            const i = (sy * s.W + sx) * 4;
+            if (d[i + 3] > 96) {
+              const n = R(x * 0.41 + y * 1.93);
+              const edgeNoise = fbm(x * 0.028, y * 0.028);
+              const nx = (x - m.x) / bw;
+              // Sweep organically across the body starting from the snapping side.
+              const dirSweep = snapRight ? 1 - nx : nx;
+              const delay = dirSweep * 0.52 + edgeNoise * 0.34 + n * 0.14;
+              const sz = z * (0.72 + n * 0.85);
+              const drift = 0.55 + n * 1.25;
+              L.push([x, y, d[i], d[i + 1], d[i + 2], n, delay, sz, drift]);
             }
           }
         }
-        s._ash = { cut: s.stamp, L };
+        s._ash = { cut: s.stamp, step: z, L };
       }
-      const T = seg(t, 0.33, 1);
-      for (const [x, y, r, g, b, n] of s._ash.L) {
-        const w = 0.5 + 0.5 * sin(x * 0.031 + y * 0.043) * sin(y * 0.021 - x * 0.017);
-        const d = 0.5 * (1 - (x - m.x) / m.w) * 0.55 + 0.22 * w + 0.12 * n;
-        const q = (T - d) / 0.46;
+
+      const windSign = s.hand.x >= m.x + bw * 0.5 ? 1 : -1;
+      const T = seg(t, 0.31, 1);
+      const list = s._ash.L;
+
+      for (let idx = 0; idx < list.length; idx++) {
+        const [x, y, r, g, b, n, delay, sz, drift] = list[idx];
+        const q = (T - delay * 0.72) / 0.48;
         if (q <= 0) {
           c.fillStyle = `rgb(${r},${g},${b})`;
-          c.fillRect(x, y, z + 0.5, z + 0.5);
+          c.fillRect(x, y, z + 0.6, z + 0.6);
         } else if (q < 1) {
-          const k = 1 - q * 0.75;
-          const f = min(1, q * 3);
-          c.globalAlpha = 1 - q;
-          c.fillStyle = `rgb(${(r + (70 - r) * f) | 0},${(g + (60 - g) * f) | 0},${(b + (62 - b) * f) | 0})`;
+          // Brief warm char rim right at the dissolve front, cooling into dusty ash.
+          const ember = bump(seg(q, 0, 0.24));
+          const cool = min(1, q * 2.2);
+          const ar = (r + (64 - r) * cool + 115 * ember * 0.45) | 0;
+          const ag = (g + (56 - g) * cool + 58 * ember * 0.35) | 0;
+          const ab = (b + (58 - b) * cool) | 0;
+
           const e = q * q;
-          c.fillRect(
-            x + 430 * e * (0.5 + n) + 26 * q * sin(n * 40 + q * 8),
-            y - 210 * e * n + 70 * q * (n - 0.4) + 18 * sin(q * 7 + x * 0.02) * q,
-            z * k * 1.25,
-            z * k * 1.25
-          );
-          c.globalAlpha = 1;
+          const curlX = sin(n * 38 + q * 11 + y * 0.015) * (18 + 24 * q);
+          const curlY = sin(n * 23 + q * 9 + x * 0.018) * 18 * q;
+          const px = x + windSign * (390 * e * drift) + curlX;
+          const py = y - 165 * e * (0.35 + n) + 42 * q * (n - 0.5) + curlY;
+          const sNow = sz * (1 - q * 0.62);
+
+          c.globalAlpha = (1 - q) * (1 - q * 0.35);
+          c.fillStyle = `rgb(${min(255, ar)},${min(255, ag)},${min(255, ab)})`;
+          c.fillRect(px, py, sNow, sNow);
         }
       }
+      c.globalAlpha = 1;
     }
-    const p = seg(t, 0.28, 0.46);
+
+    const p = seg(t, 0.27, 0.46);
     if (p > 0 && p < 1) {
       c.save();
       c.globalAlpha = 1 - p;
       c.strokeStyle = '#fff';
-      c.lineWidth = 12 * (1 - p);
+      c.lineWidth = 10 * (1 - p);
       c.beginPath();
-      c.arc(s.hand.x, s.hand.y, 700 * eOut(p), 0, TAU);
+      c.arc(s.hand.x, s.hand.y, 680 * eOut(p), 0, TAU);
       c.stroke();
       c.restore();
-      fill(c, s, '#f2dcff', 0.5 * bump(st));
+      glow(c, s.hand.x, s.hand.y, 180 * (1 - p), '#f6ddff', 0.85);
+      fill(c, s, '#f2dcff', 0.42 * bump(st));
     }
   },
 
@@ -891,7 +961,8 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     if (b > 0) {
       glow(c, m.x, s.H - 80, 640 * bump(seg(t, 0.45, 0.6)), '#c8ff5a');
       const colors = ['#3f8f2a', '#6fce35', '#a7ee5a', '#2a6424', '#57b32f'];
-      for (let i = 0; i < 110; i++) {
+      const smokeCount = max(24, floor(110 * max(0.4, min(1, s.quality ?? 1))));
+      for (let i = 0; i < smokeCount; i++) {
         const d = R(i) * 0.16;
         const q = seg(b, d, d + 0.84);
         const a = R(i + 20) * TAU;
@@ -914,7 +985,7 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     const m = mid(s);
     const g = seg(t, 0.16, 0.5);
     const fall = seg(t, 0.66, 1);
-    const N = 330;
+    const N = max(60, floor(330 * max(0.4, min(1, s.quality ?? 1))));
 
     const lay = (front: boolean): void => {
       for (let i = 0; i < N; i++) {

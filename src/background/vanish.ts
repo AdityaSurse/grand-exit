@@ -103,6 +103,19 @@ export class RoomVanisher {
   }
 
   /**
+   * Returns the brightness-matched room plate canvas ready to paint as the effect background.
+   */
+  getMatchedPlate(
+    plateCanvas: HTMLCanvasElement,
+    width: number,
+    height: number,
+    gains: BrightnessGains = IDENTITY_GAINS
+  ): HTMLCanvasElement {
+    this.ensureSize(width, height);
+    return this.renderBrightnessMatchedPlate(plateCanvas, width, height, gains);
+  }
+
+  /**
    * Composites `amount` [0..1] of the brightness-matched saved room over the live frame
    * inside a dilated, feathered person mask so no outline, hair, or shadow edge remains.
    */

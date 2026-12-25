@@ -1,0 +1,280 @@
+/* Live-video effect runtime (Phase 7).
+ * - Builds the ui-kit EffectState contract (cut, hand, hand2, eyes, body, tmp, stamp) from MediaPipe tracking
+ * - Scales coordinates uniformly from any webcam resolution into the 960x540 space effects were tuned at
+ * - Keeps cutout & anchors live while charging; freezes cutout on firing if the mask turns unstable
+ * - Simplifies particles automatically when frame rate drops below 24 FPS
+ */
+
+import type { NormalizedBox, TrackingResult } from '../tracking/types';
+import { EFFECTS, type EffectState } from './effects';
+import type { PowerId } from './powers';
+
+export const REF_W = 960;
+export const REF_H = 540;
+
+const DEFAULT_BODY = { x: 330, y: 116, w: 300, h: 424 };
+const DEFAULT_HAND = { x: 640, y: 310 };
+const DEFAULT_HAND2 = { x: 320, y: 420 };
+const DEFAULT_EYES = { x: 480, y: 214 };
+
+export function computeQualityFromFps(fps: number): number {
+  if (fps <= 0 || fps >= 24) return 1;
+  if (fps >= 18) return 0.7;
+  return 0.48;
+}
+
+export function scaleBoundsToRef(
+  box: NormalizedBox | null,
+  refW = REF_W,
+  refH = REF_H
+): { x: number; y: number; w: number; h: number } {
+  if (!box || box.w <= 0 || box.h <= 0) {
+    return { ...DEFAULT_BODY };
+  }
+  return {
+    x: box.x * refW,
+    y: box.y * refH,
+    w: box.w * refW,
+    h: box.h * refH
+  };
+}
+
+export function isMaskStable(
+  prev: NormalizedBox | null,
+  curr: NormalizedBox | null,
+  hasMaskBitmap: boolean
+): boolean {
+  if (!hasMaskBitmap || !curr) return false;
+  if (!prev) return true;
+  const prevArea = prev.w * prev.h;
+  const currArea = curr.w * curr.h;
+  if (prevArea < 0.01) return currArea >= 0.01;
+  const areaRatio = currArea / prevArea;
+  if (areaRatio < 0.65 || areaRatio > 1.55) return false;
+  const prevCx = prev.x + prev.w / 2;
+  const currCx = curr.x + curr.w / 2;
+  if (Math.abs(currCx - prevCx) > 0.16) return false;
+  return true;
+}
+
+export class EffectRunner {
+  private readonly liveCutCanvas: HTMLCanvasElement;
+  private readonly liveCutCtx: CanvasRenderingContext2D;
+  private readonly frozenCutCanvas: HTMLCanvasElement;
+  private readonly frozenCutCtx: CanvasRenderingContext2D;
+  private readonly scratchCanvas: HTMLCanvasElement;
+  private readonly scratchCtx: CanvasRenderingContext2D;
+
+  private readonly state: EffectState;
+  private stamp = 0;
+  private cutoutFrozen = false;
+  private prevMaskBounds: NormalizedBox | null = null;
+  private lastFireAt = 0;
+  private frameCounter = 0;
+  private fpsSampleStart = 0;
+  private measuredFps = 30;
+
+  constructor() {
+    this.liveCutCanvas = document.createElement('canvas');
+    this.liveCutCanvas.width = REF_W;
+    this.liveCutCanvas.height = REF_H;
+    const liveCutCtx = this.liveCutCanvas.getContext('2d', { willReadFrequently: true });
+    if (!liveCutCtx) throw new Error('Unable to create live cutout context');
+    this.liveCutCtx = liveCutCtx;
+
+    this.frozenCutCanvas = document.createElement('canvas');
+    this.frozenCutCanvas.width = REF_W;
+    this.frozenCutCanvas.height = REF_H;
+    const frozenCutCtx = this.frozenCutCanvas.getContext('2d', { willReadFrequently: true });
+    if (!frozenCutCtx) throw new Error('Unable to create frozen cutout context');
+    this.frozenCutCtx = frozenCutCtx;
+
+    this.scratchCanvas = document.createElement('canvas');
+    this.scratchCanvas.width = REF_W;
+    this.scratchCanvas.height = REF_H;
+    const scratchCtx = this.scratchCanvas.getContext('2d');
+    if (!scratchCtx) throw new Error('Unable to create effect scratch context');
+    this.scratchCtx = scratchCtx;
+
+    const scratch = this.scratchCtx;
+    this.state = {
+      W: REF_W,
+      H: REF_H,
+      cut: this.liveCutCanvas,
+      hand: { ...DEFAULT_HAND },
+      hand2: { ...DEFAULT_HAND2 },
+      eyes: { ...DEFAULT_EYES },
+      body: { ...DEFAULT_BODY },
+      stamp: 0,
+      quality: 1,
+      tmp: () => {
+        scratch.setTransform(1, 0, 0, 1, 0, 0);
+        scratch.globalAlpha = 1;
+        scratch.globalCompositeOperation = 'source-over';
+        scratch.clearRect(0, 0, REF_W, REF_H);
+        return scratch;
+      }
+    };
+  }
+
+  private updateCutout(source: CanvasImageSource, maskBitmap: ImageBitmap | null): void {
+    const ctx = this.liveCutCtx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, REF_W, REF_H);
+
+    if (maskBitmap) {
+      ctx.drawImage(maskBitmap, 0, 0, REF_W, REF_H);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.drawImage(source, 0, 0, REF_W, REF_H);
+      ctx.globalCompositeOperation = 'source-over';
+    } else {
+      ctx.drawImage(source, 0, 0, REF_W, REF_H);
+    }
+  }
+
+  private updateAnchors(tracking: TrackingResult | null): void {
+    if (!tracking) return;
+
+    if (tracking.eyes) {
+      this.state.eyes = {
+        x: tracking.eyes.center.x * REF_W,
+        y: tracking.eyes.center.y * REF_H
+      };
+    }
+
+    if (tracking.bodyBounds) {
+      this.state.body = scaleBoundsToRef(tracking.bodyBounds, REF_W, REF_H);
+    }
+
+    const hands = tracking.hands;
+    if (hands.length >= 1) {
+      const primary = hands.find((h) => h.handedness === 'Right') ?? hands[0];
+      const secondary = hands.find((h) => h !== primary);
+      this.state.hand = {
+        x: primary.palm.x * REF_W,
+        y: primary.palm.y * REF_H
+      };
+      if (secondary) {
+        this.state.hand2 = {
+          x: secondary.palm.x * REF_W,
+          y: secondary.palm.y * REF_H
+        };
+      }
+    }
+  }
+
+  /**
+   * Keeps the live cutout and anchors warm while charging (never freezes before fire).
+   */
+  updateLive(
+    source: CanvasImageSource,
+    maskBitmap: ImageBitmap | null,
+    tracking: TrackingResult | null
+  ): void {
+    this.updateCutout(source, maskBitmap);
+    this.updateAnchors(tracking);
+    this.prevMaskBounds = tracking?.bodyBounds ?? this.prevMaskBounds;
+  }
+
+  /**
+   * Call once when a power transitions to `firing`.
+   * Increments `stamp` (so Ash snap resamples real pixels) and snapshots a clean cutout backup.
+   */
+  beginFire(
+    source: CanvasImageSource,
+    maskBitmap: ImageBitmap | null,
+    tracking: TrackingResult | null
+  ): void {
+    this.stamp++;
+    this.state.stamp = this.stamp;
+    this.state._ash = 0;
+    this.cutoutFrozen = false;
+    this.lastFireAt = performance.now();
+
+    this.updateCutout(source, maskBitmap);
+    this.updateAnchors(tracking);
+
+    this.frozenCutCtx.clearRect(0, 0, REF_W, REF_H);
+    this.frozenCutCtx.drawImage(this.liveCutCanvas, 0, 0);
+    this.state.cut = this.liveCutCanvas;
+  }
+
+  /**
+   * Renders the active effect scaled cleanly from 960x540 into any output frame size.
+   * Assumes `ctx` is already painted with the brightness-matched saved empty room plate.
+   */
+  render(
+    ctx: CanvasRenderingContext2D,
+    powerId: PowerId,
+    t: number,
+    source: CanvasImageSource,
+    maskBitmap: ImageBitmap | null,
+    tracking: TrackingResult | null,
+    outWidth: number,
+    outHeight: number,
+    externalFps?: number
+  ): void {
+    const now = performance.now();
+    this.frameCounter++;
+    if (this.fpsSampleStart === 0) {
+      this.fpsSampleStart = now;
+    } else if (now - this.fpsSampleStart >= 400) {
+      this.measuredFps = (this.frameCounter * 1000) / (now - this.fpsSampleStart);
+      this.frameCounter = 0;
+      this.fpsSampleStart = now;
+    }
+
+    const fps = externalFps && externalFps > 0 ? Math.min(this.measuredFps, externalFps) : this.measuredFps;
+    this.state.quality = computeQualityFromFps(fps);
+
+    // During firing, freeze cutout if mask turns unstable so person never flickers or disappears early.
+    if (!this.cutoutFrozen) {
+      const stable = isMaskStable(
+        this.prevMaskBounds,
+        tracking?.bodyBounds ?? null,
+        Boolean(maskBitmap)
+      );
+      if (stable && t < 0.34) {
+        this.updateCutout(source, maskBitmap);
+        this.updateAnchors(tracking);
+        this.frozenCutCtx.clearRect(0, 0, REF_W, REF_H);
+        this.frozenCutCtx.drawImage(this.liveCutCanvas, 0, 0);
+        this.state.cut = this.liveCutCanvas;
+        this.prevMaskBounds = tracking?.bodyBounds ?? this.prevMaskBounds;
+      } else if (now - this.lastFireAt > 60) {
+        this.cutoutFrozen = true;
+        this.state.cut = this.frozenCutCanvas;
+      }
+    } else {
+      this.state.cut = this.frozenCutCanvas;
+    }
+
+    ctx.save();
+    ctx.scale(outWidth / REF_W, outHeight / REF_H);
+    EFFECTS[powerId](ctx, Math.max(0, Math.min(1, t)), this.state);
+    ctx.restore();
+  }
+
+  getQuality(): number {
+    return this.state.quality ?? 1;
+  }
+
+  getStamp(): number {
+    return this.stamp;
+  }
+
+  isCutoutFrozen(): boolean {
+    return this.cutoutFrozen;
+  }
+
+  dispose(): void {
+    this.liveCutCanvas.width = 0;
+    this.liveCutCanvas.height = 0;
+    this.frozenCutCanvas.width = 0;
+    this.frozenCutCanvas.height = 0;
+    this.scratchCanvas.width = 0;
+    this.scratchCanvas.height = 0;
+  }
+}

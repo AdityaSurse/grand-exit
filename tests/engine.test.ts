@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import {
+  computeQualityFromFps,
+  isMaskStable,
+  REF_H,
+  REF_W,
+  scaleBoundsToRef
+} from '../src/effects/runtime';
 import { POWERS } from '../src/effects/powers';
 import {
   detectGesture,
@@ -523,5 +530,34 @@ describe('All 16 gesture detectors (positive vs neutral)', () => {
       ])
     );
     assert.ok(feedSequence(hNeg, gentle, 'blur') < 0.2);
+  });
+});
+
+describe('Effect runtime helpers (Phase 7)', () => {
+  it('scales normalized bounds into 960x540 effect reference space', () => {
+    const b = scaleBoundsToRef({ x: 0.25, y: 0.2, w: 0.5, h: 0.8 });
+    assert.equal(b.x, 0.25 * REF_W);
+    assert.equal(b.y, 0.2 * REF_H);
+    assert.equal(b.w, 0.5 * REF_W);
+    assert.equal(b.h, 0.8 * REF_H);
+  });
+
+  it('reduces particle quality when FPS drops below 24', () => {
+    assert.equal(computeQualityFromFps(30), 1);
+    assert.equal(computeQualityFromFps(24), 1);
+    assert.ok(computeQualityFromFps(20) < 1);
+    assert.ok(computeQualityFromFps(12) < computeQualityFromFps(20));
+  });
+
+  it('detects unstable mask jumps so firing freezes the cutout', () => {
+    const base = { x: 0.3, y: 0.2, w: 0.35, h: 0.7 };
+    const tinyJitter = { x: 0.31, y: 0.2, w: 0.34, h: 0.71 };
+    const collapse = { x: 0.35, y: 0.4, w: 0.12, h: 0.3 };
+    const teleport = { x: 0.65, y: 0.2, w: 0.35, h: 0.7 };
+
+    assert.equal(isMaskStable(base, tinyJitter, true), true);
+    assert.equal(isMaskStable(base, collapse, true), false);
+    assert.equal(isMaskStable(base, teleport, true), false);
+    assert.equal(isMaskStable(base, tinyJitter, false), false);
   });
 });
