@@ -73,6 +73,7 @@ export class EffectRunner {
   private frameCounter = 0;
   private fpsSampleStart = 0;
   private measuredFps = 30;
+  private readonly circleTrail: Array<{ t: number; x: number; y: number }> = [];
 
   constructor() {
     this.liveCutCanvas = document.createElement('canvas');
@@ -162,7 +163,39 @@ export class EffectRunner {
           y: secondary.palm.y * REF_H
         };
       }
+
+      // Record index fingertip trail (falling back to palm) so Spark portal opens where the circle was drawn.
+      const tip = primary.landmarks[8] ?? primary.palm;
+      const now = performance.now();
+      this.circleTrail.push({ t: now, x: tip.x * REF_W, y: tip.y * REF_H });
+      const cutoff = now - 1200;
+      while (this.circleTrail.length > 0 && this.circleTrail[0].t < cutoff) {
+        this.circleTrail.shift();
+      }
     }
+  }
+
+  private capturePortalCircle(): void {
+    if (this.circleTrail.length < 5) {
+      this.state.portalCenter = { ...this.state.hand };
+      this.state.portalRadius = 92;
+      return;
+    }
+    let sx = 0;
+    let sy = 0;
+    for (const p of this.circleTrail) {
+      sx += p.x;
+      sy += p.y;
+    }
+    const cx = sx / this.circleTrail.length;
+    const cy = sy / this.circleTrail.length;
+    let rSum = 0;
+    for (const p of this.circleTrail) {
+      rSum += Math.hypot(p.x - cx, p.y - cy);
+    }
+    const rMean = rSum / this.circleTrail.length;
+    this.state.portalCenter = { x: cx, y: cy };
+    this.state.portalRadius = Math.max(62, Math.min(124, rMean));
   }
 
   /**
@@ -175,6 +208,7 @@ export class EffectRunner {
   ): void {
     this.updateCutout(source, maskBitmap);
     this.updateAnchors(tracking);
+    this.capturePortalCircle();
     this.prevMaskBounds = tracking?.bodyBounds ?? this.prevMaskBounds;
   }
 
@@ -195,6 +229,7 @@ export class EffectRunner {
 
     this.updateCutout(source, maskBitmap);
     this.updateAnchors(tracking);
+    this.capturePortalCircle();
 
     this.frozenCutCtx.clearRect(0, 0, REF_W, REF_H);
     this.frozenCutCtx.drawImage(this.liveCutCanvas, 0, 0);

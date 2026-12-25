@@ -52,6 +52,9 @@ export interface EffectState {
   eyes: Anchor;
   body: Bounds;
   stamp: number;
+  /** Optional center/radius of the drawn circle for Spark portal (in effect coordinates). */
+  portalCenter?: Anchor;
+  portalRadius?: number;
   /** Optional quality scale [0.4..1]. Drops below 1 when FPS < 24 to simplify particles. */
   quality?: number;
   tmp(): CanvasRenderingContext2D;
@@ -266,20 +269,106 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
 
   portal(c, t, s) {
     const m = mid(s);
-    const g = eOut(seg(t, 0.1, 0.34));
-    const mv = eIO(seg(t, 0.34, 0.62));
+    const origin = s.portalCenter ?? s.hand;
+    const baseRx = max(62, min(124, s.portalRadius ?? 92));
+    const baseRy = baseRx * 1.13;
+    const g = eOut(seg(t, 0.08, 0.34));
+    const mv = eIO(seg(t, 0.34, 0.64));
+    const swallow = eIO(seg(t, 0.42, 0.72));
     const cz = eIn(seg(t, 0.74, 0.94));
-    const x = s.hand.x + (m.x - s.hand.x) * mv;
-    const y = s.hand.y + (m.y - 10 - s.hand.y) * mv;
-    const rx = (92 * g + 175 * mv) * (1 - cz);
-    const ry = (104 * g + 236 * mv) * (1 - cz);
+    const endFade = 1 - seg(t, 0.94, 0.99);
 
-    if (t < 0.66) me(c, s);
+    const x = origin.x + (m.x - origin.x) * mv;
+    const y = origin.y + (m.y - 10 - origin.y) * mv;
+    const rx = (baseRx * g + (268 - baseRx) * mv) * (1 - cz);
+    const ry = (baseRy * g + (342 - baseRy) * mv) * (1 - cz);
+
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const sparkCount = max(36, floor(190 * qScale));
+    const drawSparks = (front: boolean): void => {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.lineCap = 'round';
+      for (let i = 0; i < sparkCount; i++) {
+        const a = R(i + 200) * TAU + t * 16;
+        // Split sparks between back (behind person) and front (across person).
+        if ((sin(a) >= 0) !== front) continue;
+        const q = (t * 7 + R(i)) % 1;
+        const X = x + cos(a) * rx;
+        const Y = y + sin(a) * ry;
+        const l = 14 + 62 * R(i + 7);
+        const vx = cos(a) * 0.55 - sin(a);
+        const vy = sin(a) * 0.55 + cos(a) + q * 0.8;
+        c.globalAlpha = (1 - q) * (1 - cz * 0.5) * endFade;
+        c.strokeStyle = i % 3 ? '#ffb347' : '#fff3c4';
+        c.lineWidth = 1 + 2.4 * R(i + 4);
+        c.beginPath();
+        c.moveTo(X + vx * l * q, Y + vy * l * q);
+        c.lineTo(X + vx * l * (q + 0.28), Y + vy * l * (q + 0.28));
+        c.stroke();
+      }
+      c.restore();
+    };
+
+    const drawRingArc = (front: boolean): void => {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.lineCap = 'round';
+      const ringPasses: readonly [number, number][] = [
+        [22, 0.22],
+        [10, 0.55],
+        [4, 1]
+      ];
+      for (const [w, a] of ringPasses) {
+        c.lineWidth = w;
+        c.globalAlpha = a * endFade;
+        c.strokeStyle = w === 4 ? '#fff0b8' : '#ff8a1c';
+        c.beginPath();
+        c.ellipse(x, y, rx, ry, 0, front ? 0 : PI, front ? PI : TAU);
+        c.stroke();
+      }
+      c.restore();
+    };
+
     if (rx < 2) {
-      glow(c, m.x, m.y, 160 * (1 - seg(t, 0.94, 1)), '#ff9a2a');
+      if (endFade > 0) glow(c, m.x, m.y, 160 * endFade, '#ff9a2a', endFade);
       return;
     }
 
+    // 1. Back depth layer: ambient warm glow + back half of spark ring/sparks BEHIND the person.
+    glow(c, x, y, max(rx, ry) * 1.45, '#ff7d1a', 0.28 * g * endFade);
+    drawRingArc(false);
+    drawSparks(false);
+
+    // 2. Person layer with progressive rim lighting and clean slide-swallow (gone by t = 0.72).
+    if (swallow < 1) {
+      const sideSign = origin.x >= m.x ? -1 : 1;
+      c.save();
+      // Gradually clip away the portion of the person already swallowed by the closing portal.
+      if (mv > 0.05) {
+        c.beginPath();
+        const cutX =
+          sideSign < 0
+            ? x - rx * (1 - swallow * 1.05)
+            : x + rx * (1 - swallow * 1.05);
+        if (sideSign < 0) {
+          c.rect(0, 0, max(0, cutX + rx * 0.65), s.H);
+        } else {
+          c.rect(min(s.W, cutX - rx * 0.65), 0, s.W, s.H);
+        }
+        c.clip();
+      }
+      me(c, s, 1 - eIn(seg(swallow, 0.55, 1)));
+      if (mv > 0.08) {
+        const rim = tint(s, '#ff9d3b', 0.38 * bump(seg(t, 0.25, 0.72))).canvas;
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = 0.45 * (1 - swallow);
+        c.drawImage(rim, 0, 0);
+      }
+      c.restore();
+    }
+
+    // 3. Portal sunset interior (sits over the swallowed edge).
     c.save();
     c.beginPath();
     c.ellipse(x, y, rx, ry, 0, 0, TAU);
@@ -291,7 +380,7 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     c.fillStyle = k;
     c.fillRect(x - rx, y - ry, rx * 2, ry * 2);
     c.fillStyle = '#fff6df';
-    disc(c, x + rx * 0.25, y + ry * 0.05, 30);
+    disc(c, x + rx * 0.25, y + ry * 0.05, 30 * (1 - cz * 0.5));
 
     const ridges: readonly [number, string, number][] = [
       [0.12, '#6b4a86', 0.34],
@@ -313,40 +402,9 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     }
     c.restore();
 
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    c.lineCap = 'round';
-    const ringPasses: readonly [number, number][] = [
-      [22, 0.22],
-      [10, 0.55],
-      [4, 1]
-    ];
-    for (const [w, a] of ringPasses) {
-      c.lineWidth = w;
-      c.globalAlpha = a;
-      c.strokeStyle = w === 4 ? '#fff0b8' : '#ff8a1c';
-      c.beginPath();
-      c.ellipse(x, y, rx, ry, 0, 0, TAU);
-      c.stroke();
-    }
-    const pCount = (n: number): number => max(8, floor(n * max(0.4, min(1, s.quality ?? 1))));
-    for (let i = 0; i < pCount(190); i++) {
-      const q = (t * 7 + R(i)) % 1;
-      const a = R(i + 200) * TAU + t * 16;
-      const X = x + cos(a) * rx;
-      const Y = y + sin(a) * ry;
-      const l = 14 + 62 * R(i + 7);
-      const vx = cos(a) * 0.55 - sin(a);
-      const vy = sin(a) * 0.55 + cos(a) + q * 0.8;
-      c.globalAlpha = (1 - q) * (1 - cz * 0.5);
-      c.strokeStyle = i % 3 ? '#ffb347' : '#fff3c4';
-      c.lineWidth = 1 + 2.4 * R(i + 4);
-      c.beginPath();
-      c.moveTo(X + vx * l * q, Y + vy * l * q);
-      c.lineTo(X + vx * l * (q + 0.28), Y + vy * l * (q + 0.28));
-      c.stroke();
-    }
-    c.restore();
+    // 4. Front depth layer: leading spark arc + foreground orbiting sparks IN FRONT of the person.
+    drawRingArc(true);
+    drawSparks(true);
   },
 
   fade(c, t, s) {
