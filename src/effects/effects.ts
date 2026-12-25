@@ -942,57 +942,119 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   pyre(c, t, s) {
-    const g = eOut(seg(t, 0.18, 0.5));
-    const pl = eIO(seg(t, 0.3, 0.58));
-    const out = eIn(seg(t, 0.7, 0.98));
+    const g = eOut(seg(t, 0.14, 0.56));
+    const pl = eIO(seg(t, 0.28, 0.64));
+    const close = eIO(seg(t, 0.54, 0.76));
+    const out = eIn(seg(t, 0.74, 0.98));
+    const endFade = 1 - seg(t, 0.94, 0.995);
     const m = mid(s);
+    const b = s.body;
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const fireCount = max(40, floor(230 * qScale));
+    const darkMood = bump(seg(t, 0.1, 0.98)) * 0.42 * endFade;
 
-    if (t < 0.68) {
-      me(c, s);
+    const drawFlames = (front: boolean): void => {
+      if (g <= 0 || endFade <= 0) return;
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < fireCount; i++) {
+        const a = R(i) * TAU;
+        // Depth split: rear half behind body mask, front half engulfing in front.
+        if ((sin(a) >= 0) !== front) continue;
+        const q = (t * 4.2 * (0.7 + 0.6 * R(i + 1)) + R(i + 2)) % 1;
+        const rx = max(165, b.w * 0.78) * (1 - close * 0.36) * g;
+        const X = m.x + cos(a) * rx;
+        const Y = s.H - 22 + sin(a) * 38 - q * (175 + 420 * close) * g;
+        const r = (48 * (1 - q) + 9) * g * (1 - out);
+        c.globalAlpha = (front ? 0.23 : 0.17) * (1 - q) * endFade;
+        c.fillStyle = q < 0.2 ? '#a6e84a' : q < 0.6 ? '#22d63c' : '#067a38';
+        c.beginPath();
+        c.ellipse(X + sin(q * 9 + i) * 14, Y, r * 0.6, r * 1.35, 0, 0, TAU);
+        c.fill();
+      }
+      c.restore();
+    };
+
+    // 1. Heavy villain atmosphere: darkened emerald-black frame vignette + rear flame wall BEHIND person.
+    fill(c, s, '#051209', darkMood);
+    glow(c, m.x, s.H - 120, 480 * g * (1 - out), '#1fd650', 0.34 * endFade);
+    drawFlames(false);
+
+    // 2. Person layer with body-contoured riveted steel plates climbing from bottom up.
+    if (t < 0.72) {
+      const personFade = 1 - eIn(seg(t, 0.62, 0.72));
+      me(c, s, personFade);
       if (pl > 0) {
+        const climbTop = b.y + b.h * (1 - pl) - 16 * (1 - pl);
         const x = s.tmp();
         x.drawImage(s.cut, 0, 0);
         x.globalCompositeOperation = 'source-in';
-        x.fillStyle = '#8b98a5';
+        // Cylindrical metallic gradient centered on live body outline gives curved 3D armor feel.
+        const metal = x.createLinearGradient(b.x, 0, b.x + b.w, 0);
+        metal.addColorStop(0, '#3e4852');
+        metal.addColorStop(0.28, '#9aa7b3');
+        metal.addColorStop(0.5, '#c7d2dc');
+        metal.addColorStop(0.75, '#7e8c99');
+        metal.addColorStop(1, '#39434d');
+        x.fillStyle = metal;
         x.fillRect(0, 0, s.W, s.H);
+
         x.globalCompositeOperation = 'source-atop';
-        for (let i = 0; i < 9; i++) {
-          x.fillStyle = i % 2 ? '#aab6c1' : '#717f8d';
-          x.fillRect(0, i * 62, s.W, 58);
-          x.fillStyle = '#4a5662';
-          for (let j = 0; j < 14; j++) disc(x, 30 + j * 72, i * 62 + 12, 4);
+        const bandH = max(36, floor(b.h / 8));
+        for (let y = b.y + b.h; y >= b.y - bandH; y -= bandH) {
+          // Slight arc curvature across body width follows shoulders/torso/head contour.
+          const arch = 10 + 8 * sin(((y - b.y) / max(1, b.h)) * PI);
+          x.strokeStyle = 'rgba(30, 38, 46, 0.78)';
+          x.lineWidth = 4;
+          x.beginPath();
+          x.moveTo(b.x - 20, y);
+          x.quadraticCurveTo(m.x, y - arch, b.x + b.w + 20, y);
+          x.stroke();
+
+          x.strokeStyle = 'rgba(225, 236, 245, 0.45)';
+          x.lineWidth = 2;
+          x.beginPath();
+          x.moveTo(b.x - 20, y + 3);
+          x.quadraticCurveTo(m.x, y - arch + 3, b.x + b.w + 20, y + 3);
+          x.stroke();
+
+          // Rivets seated proportionally across the body silhouette.
+          x.fillStyle = '#434f5b';
+          for (let j = 0; j < 7; j++) {
+            const u = (j + 0.5) / 7;
+            const rx = b.x + u * b.w;
+            const ry = y + 12 - arch * (1 - abs(u - 0.5) * 1.9);
+            disc(x, rx, ry, 3.2);
+          }
         }
+
+        // Clip climbing armor smoothly along a gently arched contour edge.
         x.globalCompositeOperation = 'destination-in';
         x.fillStyle = '#000';
         x.beginPath();
-        x.rect(0, s.H - s.H * pl, s.W, s.H);
+        x.moveTo(0, s.H);
+        x.lineTo(0, climbTop + 26);
+        x.quadraticCurveTo(m.x, climbTop - 22, s.W, climbTop + 26);
+        x.lineTo(s.W, s.H);
+        x.closePath();
         x.fill();
-        c.drawImage(x.canvas, 0, 0);
+
         c.save();
-        c.globalAlpha = 1 - seg(pl, 0.9, 1);
-        glow(c, m.x, s.H - s.H * pl, 220, '#5cff5a');
+        c.globalAlpha = personFade;
+        c.drawImage(x.canvas, 0, 0);
         c.restore();
+
+        // Molten emerald seam glow climbing up the armor edge.
+        const seamFade = (1 - seg(pl, 0.9, 1)) * personFade;
+        if (seamFade > 0) {
+          glow(c, m.x, climbTop, max(180, b.w * 0.72), '#5cff5a', 0.85 * seamFade);
+        }
       }
     }
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    const fireCount = max(30, floor(230 * max(0.4, min(1, s.quality ?? 1))));
-    for (let i = 0; i < fireCount; i++) {
-      const a = R(i) * TAU;
-      const q = (t * 4.5 * (0.7 + 0.6 * R(i + 1)) + R(i + 2)) % 1;
-      const close = eIO(seg(t, 0.5, 0.7));
-      const rx = 235 * (1 - close * 0.35) * g;
-      const X = m.x + cos(a) * rx;
-      const Y = s.H - 26 + sin(a) * 40 - q * (170 + 400 * close) * g;
-      const r = (46 * (1 - q) + 8) * g * (1 - out);
-      c.globalAlpha = 0.2 * (1 - q);
-      c.fillStyle = q < 0.2 ? '#a6e84a' : q < 0.6 ? '#22d63c' : '#067a38';
-      c.beginPath();
-      c.ellipse(X + sin(q * 9 + i) * 14, Y, r * 0.6, r * 1.3, 0, 0, TAU);
-      c.fill();
-    }
-    c.restore();
-    glow(c, m.x, s.H - 120, 460 * g * (1 - out), '#1fd650', 0.3);
+
+    // 3. Front depth layer: engulfing foreground emerald flames + heavy ignition impact flash.
+    drawFlames(true);
+    fill(c, s, '#7dff6a', 0.32 * bump(seg(t, 0.62, 0.76)) * endFade);
   },
 
   ash(c, t, s) {
