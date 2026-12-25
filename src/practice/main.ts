@@ -1,6 +1,7 @@
 import '../ui/panel.css';
 import './practice.css';
 
+import { wrapVideoStream, type PipelineStats, type WrappedStream } from '../camera';
 import { EFFECTS, type EffectState } from '../effects/effects';
 import { POWERS, powerSvg, type Power, type PowerId, type Side } from '../effects/powers';
 import { loadBundledFonts } from '../ui/fonts';
@@ -125,6 +126,13 @@ const anim = (ms: number, step: (t: number) => void, done: () => void): void => 
 };
 
 const fire = (p: Power): void => {
+  if (webcamMode) {
+    say('Webcam passthrough active — tracking & effects connect in Phase 4–5');
+    setTimeout(() => {
+      if (webcamMode) say('');
+    }, 2200);
+    return;
+  }
   if (state === 'capture') return;
   state = 'firing';
   s.stamp = ++stamp;
@@ -163,6 +171,7 @@ const fire = (p: Power): void => {
 };
 
 const back = (): void => {
+  if (webcamMode) return;
   if (state !== 'gone') return;
   $('left').hidden = true;
   state = 'here';
@@ -187,6 +196,13 @@ const back = (): void => {
 };
 
 const capture = (): void => {
+  if (webcamMode) {
+    say('Room capture connects with tracking in Phase 5');
+    setTimeout(() => {
+      if (webcamMode) say('');
+    }, 2200);
+    return;
+  }
   if (state === 'firing' || state === 'capture') return;
   state = 'capture';
   run++;
@@ -301,9 +317,164 @@ for (const [id, k] of lists) {
     .join('');
 }
 
+const camVideo = $<HTMLVideoElement>('cam');
+const camToggle = $<HTMLButtonElement>('cam-toggle');
+const camSelect = $<HTMLSelectElement>('cam-select');
+const camMute = $<HTMLButtonElement>('cam-mute');
+const camStop = $<HTMLButtonElement>('cam-stop');
+const camStats = $('cam-stats');
+const camErr = $('cam-err');
+
+let webcamMode = false;
+let activeWrapped: WrappedStream | null = null;
+let lastStatsUpdate = 0;
+
+const formatStats = (st: PipelineStats): string =>
+  `${st.driver} · ${st.width}×${st.height} · ${st.frames} frames`;
+
+const showCamError = (msg: string): void => {
+  camErr.hidden = !msg;
+  camErr.textContent = msg;
+};
+
+const syncDeviceList = async (activeDeviceId?: string): Promise<void> => {
+  if (!navigator.mediaDevices?.enumerateDevices) return;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const cams = devices.filter((d) => d.kind === 'videoinput');
+  camSelect.innerHTML = '';
+  cams.forEach((d, idx) => {
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = d.label || `Camera ${idx + 1}`;
+    if (d.deviceId && d.deviceId === activeDeviceId) opt.selected = true;
+    camSelect.appendChild(opt);
+  });
+  camSelect.hidden = cams.length === 0;
+};
+
+const stopWebcam = (): void => {
+  if (activeWrapped) {
+    const wrapped = activeWrapped;
+    activeWrapped = null;
+    wrapped.stream.getTracks().forEach((t) => t.stop());
+  }
+  camVideo.pause();
+  camVideo.srcObject = null;
+  camVideo.hidden = true;
+  cv.hidden = false;
+  webcamMode = false;
+  camToggle.textContent = 'Use webcam';
+  camToggle.setAttribute('aria-pressed', 'false');
+  camSelect.hidden = true;
+  camMute.hidden = true;
+  camMute.textContent = 'Mute video';
+  camMute.setAttribute('aria-pressed', 'false');
+  camStop.hidden = true;
+  camStats.hidden = true;
+  say('');
+  still();
+};
+
+const startWebcam = async (deviceId?: string): Promise<void> => {
+  showCamError('');
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showCamError('Camera API unavailable in this browser context.');
+    return;
+  }
+
+  run++;
+  say('');
+  $('left').hidden = true;
+  shock(false);
+  panel.mode('ready');
+  state = 'here';
+
+  if (activeWrapped) {
+    activeWrapped.stream.getTracks().forEach((t) => t.stop());
+    activeWrapped = null;
+  }
+
+  try {
+    const videoConstraint: MediaTrackConstraints | boolean = deviceId
+      ? { deviceId: { exact: deviceId } }
+      : true;
+    const raw = await navigator.mediaDevices.getUserMedia({
+      video: videoConstraint,
+      audio: false
+    });
+
+    lastStatsUpdate = 0;
+    const wrapped = wrapVideoStream(raw, {
+      fps: 30,
+      onStats: (st) => {
+        const now = performance.now();
+        if (now - lastStatsUpdate < 120 && st.active) return;
+        lastStatsUpdate = now;
+        camStats.textContent = formatStats(st);
+      }
+    });
+
+    activeWrapped = wrapped;
+    webcamMode = true;
+    camVideo.srcObject = wrapped.stream;
+    camVideo.hidden = false;
+    cv.hidden = true;
+    await camVideo.play().catch(() => undefined);
+
+    camToggle.textContent = 'Use demo person';
+    camToggle.setAttribute('aria-pressed', 'true');
+    camMute.hidden = false;
+    camMute.textContent = 'Mute video';
+    camMute.setAttribute('aria-pressed', 'false');
+    camStop.hidden = false;
+    camStats.hidden = false;
+
+    const initialStats = wrapped.getStats();
+    if (initialStats) camStats.textContent = formatStats(initialStats);
+
+    const track = wrapped.stream.getVideoTracks()[0];
+    const currentDeviceId = track?.getSettings().deviceId;
+    await syncDeviceList(currentDeviceId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to start camera.';
+    showCamError(message);
+    stopWebcam();
+  }
+};
+
+camToggle.onclick = () => {
+  if (webcamMode) stopWebcam();
+  else void startWebcam();
+};
+
+camSelect.onchange = () => {
+  if (!webcamMode || !camSelect.value) return;
+  void startWebcam(camSelect.value);
+};
+
+camMute.onclick = () => {
+  const track = activeWrapped?.stream.getVideoTracks()[0];
+  if (!track) return;
+  track.enabled = !track.enabled;
+  const muted = !track.enabled;
+  camMute.textContent = muted ? 'Unmute video' : 'Mute video';
+  camMute.setAttribute('aria-pressed', String(muted));
+};
+
+camStop.onclick = () => {
+  stopWebcam();
+};
+
+window.addEventListener('beforeunload', () => {
+  if (activeWrapped) {
+    activeWrapped.stream.getTracks().forEach((t) => t.stop());
+    activeWrapped = null;
+  }
+});
+
 still();
 if (!calm && !location.hash) {
   setTimeout(() => {
-    if (state === 'here') fire(panel.current());
+    if (state === 'here' && !webcamMode) fire(panel.current());
   }, 900);
 }

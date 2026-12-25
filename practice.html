@@ -17,6 +17,7 @@
             role="img"
             aria-label="Mock call showing the power you picked"
           ></canvas>
+          <video id="cam" autoplay playsinline muted hidden></video>
           <span class="tag">You</span>
           <p class="say" id="say" style="margin:0" hidden></p>
           <div class="count" id="count" hidden></div>
@@ -27,6 +28,14 @@
           <button class="ge-fab" id="fab" aria-label="Open Grand Exit" hidden></button>
         </div>
         <div class="others" id="mates"></div>
+        <div class="cam-bar" id="cam-bar">
+          <button type="button" id="cam-toggle" aria-pressed="false">Use webcam</button>
+          <select id="cam-select" aria-label="Select camera" hidden></select>
+          <button type="button" id="cam-mute" aria-pressed="false" hidden>Mute video</button>
+          <button type="button" id="cam-stop" hidden>Stop camera</button>
+          <span class="cam-stats" id="cam-stats" hidden></span>
+          <span class="cam-err" id="cam-err" role="alert" hidden></span>
+        </div>
       </div>
       <aside id="panel"></aside>
     </main>
