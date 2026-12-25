@@ -1,6 +1,6 @@
 {
   "name": "grand-exit",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Grand Exit — Chrome extension (Manifest V3) for Google Meet",
   "type": "module",
@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && vite build --config vite.config.camera.ts && vite build --config vite.config.bridge.ts",
     "test": "esbuild tests/engine.test.ts --bundle --platform=node --format=esm --outfile=dist-test/engine.test.mjs && node --test dist-test/engine.test.mjs && rm -rf dist-test",
+    "release": "npm run build && rm -f grand-exit-v1.0.0.zip && rm -rf release-pkg && mkdir -p release-pkg/grand-exit-v1.0.0 && cp -R dist/* release-pkg/grand-exit-v1.0.0/ && (cd release-pkg && zip -rq ../grand-exit-v1.0.0.zip grand-exit-v1.0.0) && rm -rf release-pkg && ls -lh grand-exit-v1.0.0.zip",
     "preview": "vite preview"
   },
   "devDependencies": {

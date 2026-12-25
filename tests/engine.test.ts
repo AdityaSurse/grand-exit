@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { isScreenShareConstraints } from '../src/camera/pipeline';
+import { OneEuroLandmarkArray } from '../src/tracking/one-euro';
 import {
   DEFAULT_SETTINGS,
   sensitivityToThresholds
@@ -582,5 +584,73 @@ describe('Settings defaults & sensitivity mapping (Phase 11)', () => {
     assert.ok(balanced.chargeThreshold > easy.chargeThreshold);
     assert.ok(strict.chargeMs > balanced.chargeMs);
     assert.ok(balanced.chargeMs > easy.chargeMs);
+  });
+});
+
+describe('Release checks (Phase 12)', () => {
+  it('leaves screen sharing constraints untouched', () => {
+    assert.equal(isScreenShareConstraints(undefined), false);
+    assert.equal(isScreenShareConstraints({ video: true, audio: true }), false);
+    assert.equal(isScreenShareConstraints({ video: { deviceId: { exact: 'cam-2' } } }), false);
+    assert.equal(
+      isScreenShareConstraints({
+        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:0' } } as MediaTrackConstraints
+      }),
+      true
+    );
+    assert.equal(
+      isScreenShareConstraints({
+        video: { optional: [{ chromeMediaSourceId: 'tab:1' }] } as MediaTrackConstraints
+      }),
+      true
+    );
+  });
+
+  it('fires all 16 powers via shortcut mapping (Alt+Shift+1..8 across both sides)', () => {
+    const sm = new PowerStateMachine('optic', { firingMs: 200, reappearMs: 100, cooldownMs: 0 });
+    let t = 0;
+    for (const side of ['heroes', 'villains'] as const) {
+      for (let digit = 1; digit <= 8; digit++) {
+        const power = POWERS[side][digit - 1];
+        sm.selectPower(power.id, 200);
+        sm.arm();
+        assert.equal(sm.manualFire(t, true), true, `Failed shortcut fire for ${side}:${power.id}`);
+        assert.equal(sm.getState(), 'firing');
+        t += 250;
+        sm.tick(t);
+        assert.equal(sm.getState(), 'vanished');
+        sm.reappear(t);
+        t += 150;
+        sm.tick(t);
+        assert.equal(sm.getState(), 'armed');
+      }
+    }
+  });
+
+  it('keeps MotionHistory and OneEuro filters bounded over a simulated 20-minute call (36,000 frames)', () => {
+    const history = new MotionHistory(1500);
+    const euro = new OneEuroLandmarkArray(1.8, 0.08, 1.0);
+    const sm = new PowerStateMachine('strike', { firingMs: 200, reappearMs: 100, cooldownMs: 500 });
+    sm.arm();
+
+    let maxWindowLen = 0;
+    for (let i = 0; i < 36000; i++) {
+      const ts = i * 33.333;
+      const waveX = 0.5 + Math.sin(i * 0.05) * 0.12;
+      const waveY = 0.62 + Math.cos(i * 0.07) * 0.06;
+      const hand = makeHand({ handedness: 'Right', palmX: waveX, palmY: waveY, fingers: OPEN });
+      const smoothed = euro.filter(hand.landmarks, ts / 1000);
+      assert.ok(Number.isFinite(smoothed[0].x) && Number.isFinite(smoothed[0].y));
+      const frame = makeFrame(ts, [{ ...hand, landmarks: smoothed }]);
+      history.push(frame);
+      if (i % 600 === 0) {
+        maxWindowLen = Math.max(maxWindowLen, history.recent(ts, 1500).length);
+      }
+      // Normal talking/waving below head should never accidentally fire strike.
+      assert.notEqual(sm.updateTracking(frame, true).confidence > 0.6, true);
+    }
+
+    assert.ok(maxWindowLen <= 50, `MotionHistory exceeded bound: ${maxWindowLen}`);
+    assert.equal(sm.getState(), 'armed');
   });
 });

@@ -51,6 +51,7 @@ export function createTrackerBridge(options: TrackerBridgeOptions): TrackerBridg
   const channel = new MessageChannel();
   const port = channel.port1;
   let inFlight = false;
+  let inFlightSince = 0;
   let isReady = false;
   let disposed = false;
 
@@ -108,8 +109,13 @@ export function createTrackerBridge(options: TrackerBridgeOptions): TrackerBridg
     srcWidth,
     srcHeight
   ) => {
+    // Watchdog prevents a single dropped tracker message from stalling tracking on long calls.
+    if (inFlight && timestamp - inFlightSince > 2500) {
+      inFlight = false;
+    }
     if (disposed || !isReady || inFlight || srcWidth <= 0 || srcHeight <= 0) return;
     inFlight = true;
+    inFlightSince = timestamp;
 
     const scale = Math.min(1, maxInputWidth / srcWidth);
     const resizeWidth = Math.max(1, Math.round(srcWidth * scale));

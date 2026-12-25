@@ -42,6 +42,7 @@ const DEFAULT_POWER = POWERS.heroes[1]; // Spark portal
 let trackerPort: MessagePort | null = null;
 let trackerReady = false;
 let trackerInFlight = false;
+let trackerInFlightSince = 0;
 let latestResult: TrackingResult | null = null;
 let latestMask: ImageBitmap | null = null;
 
@@ -93,6 +94,7 @@ function ensureEngine(): void {
       emitPanel({ event: 'mode', mode: 'ready' });
       emitPanel({ event: 'progress', value: 0 });
     } else if (ev.type === 'vanished') {
+      effectRunner?.releaseTransientMemory();
       emitPanel({ event: 'mode', mode: 'gone' });
       emitPanel({ event: 'progress', value: 1 });
       emitPanel({ event: 'say', text: '' });
@@ -235,15 +237,10 @@ function listenForTrackerPort(): void {
       const msg = msgEv.data;
       if (msg.type === 'ready') {
         trackerReady = true;
-        console.info(
-          `[GrandExit] Tracker ready in ${Math.round(msg.initMs)}ms`,
-          msg.delegates
-        );
         return;
       }
       if (msg.type === 'error') {
         trackerInFlight = false;
-        console.warn('[GrandExit] Tracker error:', msg.message);
         emitPanel({ event: 'say', text: MESSAGES.TRACKING_FAILED });
         return;
       }
@@ -269,8 +266,13 @@ function submitFrameToTracker(
   height: number,
   timestamp: number
 ): void {
+  // Watchdog clears stuck in-flight state if a tracker message is ever dropped on a long call.
+  if (trackerInFlight && timestamp - trackerInFlightSince > 2500) {
+    trackerInFlight = false;
+  }
   if (disabledForCall || !trackerPort || !trackerReady || trackerInFlight || width <= 0 || height <= 0) return;
   trackerInFlight = true;
+  trackerInFlightSince = timestamp;
 
   const scale = Math.min(1, MAX_TRACK_WIDTH / width);
   const resizeWidth = Math.max(1, Math.round(width * scale));
@@ -392,15 +394,34 @@ function renderMeetFrame(
   }
 }
 
-(globalThis as { __geTrackerState?: () => unknown }).__geTrackerState = () => ({
-  connected: Boolean(trackerPort),
-  ready: trackerReady,
-  inFlight: trackerInFlight,
-  hasMask: Boolean(latestMask),
-  hasRoom: Boolean(roomPlate?.hasPlate()),
-  machineState: machine?.getState() ?? 'uninitialized',
-  lastResult: latestResult
-});
+function releaseCameraResources(): void {
+  trackerInFlight = false;
+  if (capturing) {
+    capturing = false;
+    roomPlate?.cancelCapture();
+    emitPanel({ event: 'count', value: 0 });
+    emitPanel({ event: 'mode', mode: 'ready' });
+  }
+  latestMask?.close();
+  latestMask = null;
+  effectRunner?.releaseTransientMemory();
+}
+
+function disposeAllResources(): void {
+  releaseCameraResources();
+  roomPlate?.clear();
+  roomVanisher?.dispose();
+  driftMonitor?.dispose();
+  effectRunner?.dispose();
+  trackerPort?.close();
+  trackerPort = null;
+  trackerReady = false;
+  roomPlate = null;
+  roomVanisher = null;
+  driftMonitor = null;
+  effectRunner = null;
+  machine = null;
+}
 
 function installCameraHook(): void {
   if (typeof MediaDevices === 'undefined' || !MediaDevices.prototype) return;
@@ -414,6 +435,7 @@ function installCameraHook(): void {
   proto[HOOK_KEY] = true;
   listenForTrackerPort();
   listenForPanelCommands();
+  window.addEventListener('pagehide', disposeAllResources, { once: true });
 
   proto.getUserMedia = async function getUserMedia(
     this: MediaDevices,
@@ -437,7 +459,8 @@ function installCameraHook(): void {
       const wrapped = wrapVideoStream(stream, {
         fps: 30,
         onFrame: submitFrameToTracker,
-        renderFrame: renderMeetFrame
+        renderFrame: renderMeetFrame,
+        onStop: releaseCameraResources
       });
       return wrapped.stream;
     } catch {

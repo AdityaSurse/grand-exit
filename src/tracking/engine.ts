@@ -43,13 +43,11 @@ function resolveAsset(path: string): string {
 }
 
 async function createWithFallback<T>(
-  label: string,
   factory: (delegate: Delegate) => Promise<T>
 ): Promise<{ instance: T; delegate: Delegate }> {
   try {
     return { instance: await factory('GPU'), delegate: 'GPU' };
-  } catch (err) {
-    console.warn(`[GrandExit] ${label} GPU delegate failed, falling back to CPU:`, err);
+  } catch {
     return { instance: await factory('CPU'), delegate: 'CPU' };
   }
 }
@@ -165,7 +163,7 @@ export class TrackingEngine {
     const segModel = resolveAsset('models/selfie_segmenter_landscape.tflite');
 
     const [hand, face, seg] = await Promise.all([
-      createWithFallback('HandLandmarker', (delegate) =>
+      createWithFallback((delegate) =>
         HandLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: handModel, delegate },
           runningMode: 'VIDEO',
@@ -175,7 +173,7 @@ export class TrackingEngine {
           minTrackingConfidence: 0.5
         })
       ),
-      createWithFallback('FaceLandmarker', (delegate) =>
+      createWithFallback((delegate) =>
         FaceLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: faceModel, delegate },
           runningMode: 'VIDEO',
@@ -187,7 +185,7 @@ export class TrackingEngine {
           minTrackingConfidence: 0.5
         })
       ),
-      createWithFallback('ImageSegmenter', (delegate) =>
+      createWithFallback((delegate) =>
         ImageSegmenter.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: segModel, delegate },
           runningMode: 'VIDEO',

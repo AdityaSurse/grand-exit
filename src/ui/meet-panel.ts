@@ -237,7 +237,23 @@ export function mountMeetPanel(): void {
   let mode: PanelMode = 'ready';
   let settings: GrandExitSettings = { ...DEFAULT_SETTINGS };
   let disabledForCall = false;
+  let sayTimer: ReturnType<typeof setTimeout> | null = null;
   const stepDone = { room: false, pick: false, try: false };
+
+  const setSay = (text: string, autoHideMs = 0): void => {
+    if (sayTimer !== null) {
+      clearTimeout(sayTimer);
+      sayTimer = null;
+    }
+    sayEl.hidden = !text;
+    sayEl.textContent = text;
+    if (text && autoHideMs > 0) {
+      sayTimer = setTimeout(() => {
+        sayTimer = null;
+        sayEl.hidden = true;
+      }, autoHideMs);
+    }
+  };
 
   const syncOnboardingUi = (): void => {
     onboardCard.hidden = settings.onboardingDone;
@@ -523,9 +539,7 @@ export function mountMeetPanel(): void {
     } else if (event === 'progress') {
       panel.progress(Number(ev.data.value) || 0);
     } else if (event === 'say') {
-      const text = String(ev.data.text ?? '');
-      sayEl.hidden = !text;
-      sayEl.textContent = text;
+      setSay(String(ev.data.text ?? ''));
     } else if (event === 'count') {
       const v = Number(ev.data.value) || 0;
       countEl.hidden = v <= 0;
@@ -538,11 +552,7 @@ export function mountMeetPanel(): void {
       const clicked = tryClickMeetLeaveButton();
       if (!clicked) {
         // Do nothing destructive if Meet's leave button isn't found.
-        sayEl.hidden = false;
-        sayEl.textContent = 'Vanished! Click Meet’s Leave call button when ready.';
-        setTimeout(() => {
-          sayEl.hidden = true;
-        }, 3200);
+        setSay('Vanished! Click Meet’s Leave call button when ready.', 3200);
       }
     }
   });

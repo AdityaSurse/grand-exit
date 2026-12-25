@@ -450,6 +450,16 @@ export class EffectRunner {
     return this.opticBurnStartedAt !== null;
   }
 
+  /** Releases transient particle caches and trails after an effect finishes or camera stops. */
+  releaseTransientMemory(): void {
+    this.state._ash = 0;
+    this.state.maskEdges = undefined;
+    this.circleTrail.length = 0;
+    this.cutoutFrozen = false;
+    this.opticBurnStartedAt = null;
+    this.opticLensHoldMs = 0;
+  }
+
   dispose(): void {
     this.liveCutCanvas.width = 0;
     this.liveCutCanvas.height = 0;

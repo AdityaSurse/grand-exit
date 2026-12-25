@@ -1,11 +1,9 @@
-/* Grand Exit camera pipeline (Phase 3: passthrough + small "GE" test watermark, no tracking yet).
+/* Grand Exit camera pipeline (v1.0).
  *
  * Uses MediaStreamTrackProcessor so frames keep flowing in background tabs (never requestAnimationFrame).
  * Preserves getSettings, getCapabilities, applyConstraints, stop(), enabled (mute), clone(), and camera switching.
  * Leaves screen sharing untouched and silently falls back to the original stream on any error.
  */
-
-import { drawTestWatermark } from './watermark';
 
 export type FrameDriver = 'processor' | 'video-timer';
 
@@ -21,7 +19,7 @@ export interface PipelineStats {
 export interface PipelineOptions {
   /** Output canvas capture frame rate. Defaults to 30. */
   fps?: number;
-  /** Optional watermark/overlay callback. Defaults to small "GE" badge. */
+  /** Optional overlay callback drawn on top of the video frame. */
   drawOverlay?: (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
   /** Optional full-frame renderer replacing the default drawImage + drawOverlay pass. */
   renderFrame?: (
@@ -40,6 +38,8 @@ export interface PipelineOptions {
   ) => void;
   /** Optional diagnostics callback for the practice page. */
   onStats?: (stats: PipelineStats) => void;
+  /** Optional cleanup callback invoked when the real camera track stops or ends. */
+  onStop?: () => void;
 }
 
 export interface WrappedStream {
@@ -147,7 +147,7 @@ function getInitialSize(rawTrack: MediaStreamTrack): [number, number] {
 
 function startProcessorPump(
   ctrl: PipelineController,
-  drawOverlay: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
+  drawOverlay?: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
   renderFrame?: PipelineOptions['renderFrame'],
   onFrame?: PipelineOptions['onFrame'],
   onStats?: (stats: PipelineStats) => void
@@ -177,7 +177,7 @@ function startProcessorPump(
               renderFrame(ctrl.ctx, frame, ctrl.width, ctrl.height, ts);
             } else {
               ctrl.ctx.drawImage(frame, 0, 0, ctrl.width, ctrl.height);
-              drawOverlay(ctrl.ctx, ctrl.width, ctrl.height);
+              drawOverlay?.(ctrl.ctx, ctrl.width, ctrl.height);
             }
             ctrl.frames++;
             ctrl.lastFrameAt = Date.now();
@@ -207,7 +207,7 @@ function startProcessorPump(
 function startVideoTimerPump(
   ctrl: PipelineController,
   fps: number,
-  drawOverlay: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
+  drawOverlay?: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
   renderFrame?: PipelineOptions['renderFrame'],
   onFrame?: PipelineOptions['onFrame'],
   onStats?: (stats: PipelineStats) => void
@@ -239,7 +239,7 @@ function startVideoTimerPump(
         renderFrame(ctrl.ctx, video, ctrl.width, ctrl.height, ts);
       } else {
         ctrl.ctx.drawImage(video, 0, 0, ctrl.width, ctrl.height);
-        drawOverlay(ctrl.ctx, ctrl.width, ctrl.height);
+        drawOverlay?.(ctrl.ctx, ctrl.width, ctrl.height);
       }
       ctrl.frames++;
       ctrl.lastFrameAt = Date.now();
@@ -370,7 +370,7 @@ export function wrapVideoStream(
     }
 
     const fps = options.fps ?? 30;
-    const drawOverlay = options.drawOverlay ?? drawTestWatermark;
+    const drawOverlay = options.drawOverlay;
 
     const canvas = document.createElement('canvas');
     const [initW, initH] = getInitialSize(rawTrack);
@@ -425,6 +425,7 @@ export function wrapVideoStream(
         } catch {
           // Ignore stop errors.
         }
+        options.onStop?.();
         options.onStats?.(ctrl.getStats());
       },
       getStats: (): PipelineStats => ({
@@ -450,6 +451,7 @@ export function wrapVideoStream(
         }
         ctrl.activeTracks.delete(t);
       }
+      options.onStop?.();
       options.onStats?.(ctrl.getStats());
     };
 

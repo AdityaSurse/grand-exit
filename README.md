@@ -5,13 +5,18 @@
 **Grand Exit** is a Manifest V3 Chrome extension for Google Meet that replaces your webcam feed with a real-time processed video stream, tracks your hands and face locally with MediaPipe, and lets you leave a call with one of 16 cinematic, original hero or villain exits.
 
 > [!NOTE]
-> **Phase 1 (Documentation Only):** This repository currently contains the project specification and design roadmap in `README.md`. Implementation begins in Phase 2.
+> **v1.0.0 Release Ready:** All 12 phases are implemented, tested, and packaged locally (`grand-exit-v1.0.0.zip`).
+
+<!-- Drop your recorded demo GIF at docs/demo.gif -->
+![Grand Exit demo GIF placeholder](docs/demo.gif)
+*Demo GIF placeholder — drop a short recording of a live vanish at `docs/demo.gif` before publishing.*
 
 ---
 
 ## Table of Contents
 
 - [Pitch](#pitch)
+- [How It Works](#how-it-works)
 - [Features](#features)
 - [Powers](#powers)
   - [Heroes](#heroes)
@@ -38,6 +43,16 @@ Leaving a video call usually means awkwardly hunting for the red hang-up button 
 It intercepts your local webcam stream inside Google Meet, runs on-device hand, pose, and face tracking, watches for the exact gesture of your armed power, plays a multi-stage original visual effect over a captured empty-room plate, and either leaves the call cleanly once you vanish or lets you reappear on cue.
 
 Every frame, model, WASM binary, and font stays **100% local on your machine**—no backend, no cloud inference, no React runtime, and no third-party assets.
+
+---
+
+## How It Works
+
+1. **MAIN-world camera swap (`camera-hook.js` at `document_start`)**: Wraps `MediaDevices.prototype.getUserMedia` for camera requests only (leaving audio tracks untouched and screen sharing completely alone). Frames flow via `MediaStreamTrackProcessor` (with a `setTimeout` video fallback — never `requestAnimationFrame`) so video keeps running in background tabs.
+2. **CSP-isolated MediaPipe iframe (`tracker.html` + `tracker-bridge.js`)**: Because Google Meet enforces `require-trusted-types-for 'script'` and nonce-gated `script-src`, an isolated content script injects a hidden extension-origin `<iframe>` running under `'wasm-unsafe-eval'`. Downscaled `ImageBitmap` frames and feathered mask `ImageBitmap`s transfer zero-copy over a `MessageChannel` `MessagePort` with 1-in-flight backpressure and a 2.5 s watchdog.
+3. **One Euro smoothing & clean-room plate**: Hand (×2), face (eye centers + yaw/pitch/roll), and segmentation run locally with GPU delegate + automatic CPU fallback. Capturing an empty room takes a 3-second countdown, checks no person is in frame, stores the per-pixel median of 30 frames strictly in memory, matches live background brightness, and warns if the camera moved or lighting shifted.
+4. **Gesture engine & 16 original effects**: Only the selected power's detector runs per frame, using scale-invariant landmark geometry and motion history. All 16 Canvas 2D exits run inside a `960×540` virtual space scaled cleanly to any frame size, with mask depth layering (behind + in front of you), delayed live-video clones (`copies`), silhouette-edge tendrils (`tide`), head-tracked lens-burn beam (`optic`), circle-origin portal (`portal`), and automatic quality scaling below 24 FPS.
+5. **Shadow DOM Meet panel**: Mounted in the isolated content-script world using `FontFace` API font registration so UI never leaks into outgoing video. Includes 3-step first-run onboarding, a draggable edge-snapping badge, settings saved in `chrome.storage.local`, and Mac Option-safe `event.code` shortcuts.
 
 ---
 
@@ -285,54 +300,45 @@ grand-exit/
 
 ## Install Steps
 
-> [!TIP]
-> The build and install commands below will become active starting in **Phase 2 (Scaffold and UI kit)** and complete for end-to-end Meet usage in **Phase 3–12**.
+### Option A — Load from release zip (`grand-exit-v1.0.0.zip`)
 
-1. **Prerequisites**
-   - Node.js 20 LTS or newer
-   - `npm` 10+
-   - Google Chrome (latest desktop release)
+1. Unzip `grand-exit-v1.0.0.zip` — it extracts cleanly to a `grand-exit-v1.0.0/` folder.
+2. Open `chrome://extensions` in Google Chrome.
+3. Enable **Developer mode** (top right).
+4. Click **Load unpacked** and select the extracted `grand-exit-v1.0.0/` folder.
 
-2. **Clone & install dependencies**
+### Option B — Build from source
+
+1. **Prerequisites:** Node.js 20 LTS+, `npm` 10+, Google Chrome (desktop)
+2. **Install & build:**
    ```bash
    git clone <repo-url> grand-exit
    cd grand-exit
    npm install
+   npm run release
    ```
+   - `npm test` runs the full automated test suite (state machine, all 16 gesture detectors, scaling/runtime helpers, settings defaults, screen-share guard, shortcut firing, and a 36,000-frame 20-minute stress check).
+   - `npm run build` compiles TypeScript + Vite into `dist/` (all WASM, `.task` models, fonts, and OFL licenses bundled locally).
+   - `npm run release` builds `dist/` and packages **`grand-exit-v1.0.0.zip`**.
+3. **Load unpacked:** open `chrome://extensions` → enable **Developer mode** → click **Load unpacked** → select `dist/` (or unzip `grand-exit-v1.0.0.zip` and select `grand-exit-v1.0.0/`).
 
-3. **Bundle local models, WASM, and build the extension**
-   ```bash
-   npm run build
-   ```
-   All `@mediapipe/tasks-vision` WASM files, `.task` models, and local fonts are copied into `dist/` so the extension never loads remote code.
-
-4. **Load unpacked in Chrome**
-   - Open `chrome://extensions`
-   - Toggle **Developer mode** on (top right)
-   - Click **Load unpacked** and select the `dist/` folder
-
-5. **First-use setup**
-   - Open the Grand Exit onboarding tab (or click the extension toolbar icon)
-   - Allow webcam access and confirm your face and hands are well framed
-   - Step briefly out of view to capture your **clean-room plate** (empty chair)
-   - Launch the **Practice Lab**, pick a power, and confirm the gesture triggers cleanly
-   - Join a **Google Meet** call, open the floating panel, select a power, and arm it
+### First-use check
+- Click the **Grand Exit** toolbar icon to open the **Practice page**, click **Use webcam**, mirror the looping stand-in tutorial, capture an empty room, and test your favorite power.
+- Open a fresh `https://meet.google.com/new` tab (refresh any already-open Meet tab after installing), click the floating Grand Exit badge, and follow the 3-step walkthrough.
 
 ---
 
 ## Keyboard Shortcuts
 
-Planned default shortcuts (active when Google Meet or the Practice Lab is focused; customizable in Settings during Phase 11):
+Active on Google Meet and the Practice page (uses `event.code` so Option/Alt works reliably on macOS):
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Alt + G` | Show / hide the in-Meet Grand Exit panel |
-| `Alt + A` | Arm / disarm the selected power |
-| `Alt + C` | Capture or refresh the clean-room plate (with brief countdown) |
-| `Alt + F` | Manual fire (trigger the armed power without a gesture) |
-| `Alt + R` | Reappear (restore live feed from the `vanished` state) |
-| `Alt + [` / `Alt + ]` | Cycle to previous / next power |
-| `Esc` | Abort a charging power and return to `armed` (or disarm if held) |
+| `Alt + Shift + 1..8` | Select and **fire** power 1–8 on the current side |
+| `Alt + Shift + V` | Switch between **Heroes** and **Villains** |
+| `Alt + Shift + 0` | **Come back** (reappear from `vanished` or rejoin) |
+| `Alt + Shift + B` | Capture or **retake** the empty room plate |
+| `Esc` | Cancel an active charge or close the open panel |
 
 ---
 
@@ -393,4 +399,4 @@ x-frame-options: SAMEORIGIN
 | **9** | **Villains** | Build remaining 7 villain powers (`pyre`, `crush`, `copies`, `tide`, `smoke`, `cards`, `blur`) | **Done** |
 | **10** | **Panel in Meet** | Shadow DOM floating panel, power picker (names only), arm toggle, shortcuts, and auto-leave button hook | **Done** |
 | **11** | **Onboarding and settings** | First-run walkthrough, Practice Lab polish, sensitivity tuning, keybind customization, and `chrome.storage.local` | **Done** |
-| **12** | **Release** | Performance profiling, cross-lighting QA, packaging checks, Chrome Web Store assets, and v1.0 release | Planned |
+| **12** | **Release** | Performance profiling, leak audit, watermark/log cleanup, `grand-exit-v1.0.0.zip`, and v1.0 release | **Done** |

@@ -1,4 +1,3 @@
-export { drawTestWatermark } from './watermark';
 export {
   isScreenShareConstraints,
   isScreenShareTrack,

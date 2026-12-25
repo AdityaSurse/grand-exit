@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Grand Exit",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Pick a hero or villain power, do its gesture, and vanish from Google Meet.",
   "icons": {
     "16": "icons/icon-16.png",
