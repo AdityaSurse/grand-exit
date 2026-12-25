@@ -720,16 +720,56 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
     const sq = bump(seg(t, 0.46, 0.62));
     const up = eIn(seg(t, 0.6, 0.82));
     const h = s.hand;
-    const dy = -up * 900;
+    const m = mid(s);
+    const leanSign = h.x >= m.x ? 1 : -1;
+    const dy = -up * 920;
+    const p = seg(t, 0.6, 0.95);
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const lineCount = max(8, floor(22 * qScale));
 
+    const drawSpeedLines = (front: boolean): void => {
+      if (p <= 0 || p >= 1) return;
+      c.save();
+      c.strokeStyle = '#fff';
+      c.lineCap = 'round';
+      for (let i = 0; i < lineCount; i++) {
+        if ((i % 2 === 0) !== front) continue;
+        c.globalAlpha = (1 - p) * (front ? 0.82 : 0.48);
+        c.lineWidth = (front ? 2.5 : 1.5) + 4.5 * R(i);
+        const x = s.body.x + R(i + 6) * s.body.w;
+        const y = s.H * (1 - p * 1.15) + R(i + 2) * 240;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(x, y + 60 + 130 * R(i + 1));
+        c.stroke();
+      }
+      c.restore();
+    };
+
+    // 1. Back depth layer: wind speed lines rushing BEHIND the ascending cutout.
+    drawSpeedLines(false);
+
+    // 2. Person layer: anticipation squash when line snaps taut, then vertical launch stretch.
     if (up < 1) {
-      me(c, s, 1, sin(t * 130) * 3 * sq, dy, 1 + 0.1 * sq - 0.28 * up, 1 - 0.14 * sq + 0.55 * up);
+      me(
+        c,
+        s,
+        1 - seg(up, 0.86, 1),
+        sin(t * 130) * 3 * sq,
+        dy,
+        1 + 0.1 * sq - 0.28 * up,
+        1 - 0.14 * sq + 0.55 * up
+      );
     }
+
+    // 3. Front depth layer: shot line anchored to live hand + foreground speed lines.
     if (sh > 0 && t < 0.84) {
       const hy = h.y + dy * (1 + 0.4 * up) + 60 * sq;
       const ty = h.y - (h.y + 20) * sh;
       const wob = (1 - seg(t, 0.42, 0.5)) * 26;
+      const lineFade = 1 - seg(t, 0.78, 0.84);
       c.save();
+      c.globalAlpha = lineFade;
       c.lineCap = 'round';
       const linePasses: readonly [number, string][] = [
         [9, '#23304d'],
@@ -742,31 +782,19 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
         c.moveTo(h.x, hy);
         for (let i = 1; i <= 14; i++) {
           c.lineTo(
-            h.x + (60 * i) / 14 * sh + sin(i * 1.3 + t * 70) * wob * (1 - i / 14),
+            h.x + (60 * leanSign * i) / 14 * sh + sin(i * 1.3 + t * 70) * wob * (1 - i / 14),
             hy + ((ty - hy) * i) / 14
           );
         }
         c.stroke();
       }
-      c.restore();
-    }
-    const p = seg(t, 0.6, 0.95);
-    if (p > 0 && p < 1) {
-      c.save();
-      c.strokeStyle = '#fff';
-      c.lineCap = 'round';
-      for (let i = 0; i < 22; i++) {
-        c.globalAlpha = (1 - p) * 0.85;
-        c.lineWidth = 2 + 5 * R(i);
-        const x = s.body.x + R(i + 6) * s.body.w;
-        const y = s.H * (1 - p * 1.1) + R(i + 2) * 240;
-        c.beginPath();
-        c.moveTo(x, y);
-        c.lineTo(x, y + 60 + 130 * R(i + 1));
-        c.stroke();
+      if (sh < 0.9) {
+        glow(c, h.x, hy, 54 * (1 - sh), '#fff', 0.85);
       }
       c.restore();
     }
+
+    drawSpeedLines(true);
   },
 
   blast(c, t, s) {
