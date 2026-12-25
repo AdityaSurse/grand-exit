@@ -713,18 +713,23 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
 
   blast(c, t, s) {
     const h = s.hand;
-    const ch = seg(t, 0.14, 0.42);
+    const ch = seg(t, 0.12, 0.42);
     const fl = seg(t, 0.42, 0.52);
     const up = eIn(seg(t, 0.52, 0.8));
+    const endFade = 1 - seg(t, 0.95, 0.995);
     const m = mid(s);
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const smokeCount = max(20, floor(80 * qScale));
+    const streakCount = max(12, floor(36 * qScale));
 
-    if (up < 1) me(c, s, 1, 0, -up * 860);
-    if (up > 0) {
-      for (let i = 0; i < 80; i++) {
+    const drawPlume = (front: boolean): void => {
+      if (up <= 0 || endFade <= 0) return;
+      for (let i = 0; i < smokeCount; i++) {
+        if ((i % 3 === 0) !== front) continue;
         const b = R(i) * 0.7;
         const q = seg(seg(t, 0.52, 1), b * 0.6, b * 0.6 + 0.42);
         if (q <= 0 || q >= 1) continue;
-        c.globalAlpha = (1 - q) * 0.85;
+        c.globalAlpha = (1 - q) * 0.85 * endFade;
         c.fillStyle = q < 0.25 ? '#fff1b0' : q < 0.45 ? '#ff9f3a' : '#d9dde6';
         disc(
           c,
@@ -733,12 +738,35 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
           14 + 62 * q * R(i + 8)
         );
       }
+      c.globalAlpha = 1;
+    };
+
+    // 1. Back depth layer: ambient cyan bounce glow + rear thruster smoke BEHIND the person.
+    if (ch > 0 && fl < 1) {
+      glow(c, h.x, h.y, 180 + 180 * ch, '#48cfff', 0.3 * ch);
     }
-    c.globalAlpha = 1;
+    drawPlume(false);
+
+    // 2. Person layer with cool cyan rim light during charge + upward launch stretch.
+    if (up < 1) {
+      me(c, s, 1 - seg(up, 0.85, 1), 0, -up * 880, 1 - 0.14 * up, 1 + 0.22 * up);
+      if (ch > 0 && up < 0.25) {
+        const rim = tint(s, '#7fe3ff', 0.32 * ch).canvas;
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = 0.5 * (1 - up * 4);
+        c.drawImage(rim, 0, -up * 880);
+        c.restore();
+      }
+    }
+
+    // 3. Front depth layer: foreground exhaust puffs, converging energy streaks, core & shockwave.
+    drawPlume(true);
+
     if (ch > 0 && fl < 1) {
       c.save();
       c.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < streakCount; i++) {
         const q = (t * 5 + R(i)) % 1;
         const a = R(i + 60) * TAU;
         const r = 210 * (1 - q);
@@ -755,17 +783,20 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
       c.fillStyle = '#fff';
       disc(c, h.x, h.y, 26 * ch + 3 * sin(t * 160));
     }
-    if (fl > 0) {
+
+    if (fl > 0 && endFade > 0) {
       const o = seg(t, 0.52, 0.74);
-      c.save();
-      c.globalAlpha = 1 - o;
-      c.lineWidth = 34 * (1 - o) + 1;
-      c.strokeStyle = '#c9f5ff';
-      c.beginPath();
-      c.arc(h.x, h.y, 60 + 900 * eOut(seg(t, 0.42, 0.74)), 0, TAU);
-      c.stroke();
-      c.restore();
-      fill(c, s, '#eafcff', bump(seg(t, 0.42, 0.66)));
+      if (o < 1) {
+        c.save();
+        c.globalAlpha = (1 - o) * endFade;
+        c.lineWidth = 34 * (1 - o) + 1;
+        c.strokeStyle = '#c9f5ff';
+        c.beginPath();
+        c.arc(h.x, h.y, 60 + 900 * eOut(seg(t, 0.42, 0.74)), 0, TAU);
+        c.stroke();
+        c.restore();
+      }
+      fill(c, s, '#eafcff', bump(seg(t, 0.42, 0.66)) * endFade);
     }
   },
 
