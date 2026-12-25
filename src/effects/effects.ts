@@ -61,6 +61,8 @@ export interface EffectState {
   headDirection?: { yaw: number; pitch: number; roll: number } | null;
   /** Latched white-burn progress [0..1] when user looks into the lens during Optic burn. */
   opticBurn?: number;
+  /** Optional delayed live-video cutouts [~180ms behind, ~360ms behind] for False copies. */
+  delayedCuts?: readonly HTMLCanvasElement[];
   /** Optional quality scale [0.4..1]. Drops below 1 when FPS < 24 to simplify particles. */
   quality?: number;
   tmp(): CanvasRenderingContext2D;
@@ -1213,39 +1215,81 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   },
 
   copies(c, t, s) {
-    const sp = eOut(seg(t, 0.28, 0.5));
+    const sp = eOut(seg(t, 0.24, 0.56));
+    const endFade = 1 - seg(t, 0.93, 0.995);
     const d = [-300, 300, 0];
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const sliceH = qScale >= 0.7 ? 9 : 14;
+    const moteCount = max(24, floor(90 * qScale));
+    const m = mid(s);
+
+    // Heavy villain atmosphere: darkened emerald-black vignette.
+    fill(c, s, '#071409', bump(seg(t, 0.1, 0.98)) * 0.4 * endFade);
 
     if (sp <= 0) {
       me(c, s);
       return;
     }
-    d.forEach((x, i) => {
-      const g = seg(t, 0.56 + i * 0.1, 0.72 + i * 0.1);
-      if (g >= 1) return;
-      const src = tint(
-        s,
-        i === 2 ? '#7df03a' : '#2fbf5a',
-        i === 2 ? 0.12 * sp + 0.7 * g : 0.3 + 0.55 * g
-      ).canvas;
-      for (let y = 0; y < s.H; y += 9) {
+
+    // Back ambient green glow behind the trio.
+    glow(c, m.x, m.y, 380 * sp * endFade, '#2fbf5a', 0.28 * endFade);
+
+    // Draw side clones (using delayed live video frames when available) behind center copy.
+    const order = [0, 1, 2];
+    for (const i of order) {
+      const g = seg(t, 0.56 + i * 0.11, 0.74 + i * 0.11);
+      if (g >= 1) continue;
+      const sourceCanvas =
+        i === 2
+          ? s.cut
+          : s.delayedCuts?.[i] ?? s.cut;
+
+      const x = s.tmp();
+      x.drawImage(sourceCanvas, 0, 0, s.W, s.H);
+      x.globalCompositeOperation = 'source-atop';
+      x.globalAlpha = i === 2 ? 0.14 * sp + 0.7 * g : 0.34 + 0.55 * g;
+      x.fillStyle = i === 2 ? '#7df03a' : '#2fbf5a';
+      x.fillRect(0, 0, s.W, s.H);
+      x.globalCompositeOperation = 'source-over';
+
+      for (let y = 0; y < s.H; y += sliceH) {
         const n = R(y * 0.7 + i * 13);
         if (n < g) continue;
-        c.globalAlpha = 1 - g * 0.6;
-        c.drawImage(src, 0, y, s.W, 9, x * sp + (n - 0.5) * 260 * g * g, y, s.W, 9);
+        c.globalAlpha = (1 - g * 0.65) * endFade * (i === 2 ? 1 : 0.92);
+        c.drawImage(
+          x.canvas,
+          0,
+          y,
+          s.W,
+          sliceH,
+          d[i] * sp + (n - 0.5) * 270 * g * g,
+          y,
+          s.W,
+          sliceH
+        );
       }
-    });
-    c.globalAlpha = 1;
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    c.fillStyle = '#baff7a';
-    for (let i = 0; i < 90; i++) {
-      const q = (t * 3 + R(i)) % 1;
-      const x = d[i % 3] * sp + s.body.x + R(i + 40) * s.body.w;
-      c.globalAlpha = bump(q) * bump(seg(t, 0.28, 1));
-      disc(c, x, s.H * R(i + 9) - q * 80, 2 + 4 * R(i + 2));
+
+      // Sharp impact flash pulse right as each copy begins dissolving.
+      const pop = bump(seg(t, 0.55 + i * 0.11, 0.63 + i * 0.11));
+      if (pop > 0) {
+        glow(c, m.x + d[i] * sp, m.y, 190, '#7df03a', 0.42 * pop * endFade);
+      }
     }
-    c.restore();
+    c.globalAlpha = 1;
+
+    // Foreground glowing illusion motes drifting across all three copies.
+    if (endFade > 0) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = '#baff7a';
+      for (let i = 0; i < moteCount; i++) {
+        const q = (t * 3 + R(i)) % 1;
+        const x = d[i % 3] * sp + s.body.x + R(i + 40) * s.body.w;
+        c.globalAlpha = bump(q) * bump(seg(t, 0.24, 0.99)) * endFade;
+        disc(c, x, s.H * R(i + 9) - q * 84, 2 + 4 * R(i + 2));
+      }
+      c.restore();
+    }
   },
 
   tide(c, t, s) {

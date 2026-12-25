@@ -74,6 +74,9 @@ export class EffectRunner {
   private fpsSampleStart = 0;
   private measuredFps = 30;
   private readonly circleTrail: Array<{ t: number; x: number; y: number }> = [];
+  private readonly delayRing: HTMLCanvasElement[] = [];
+  private delayRingHead = 0;
+  private lastDelayPushAt = 0;
   private opticBurnStartedAt: number | null = null;
   private opticLensHoldMs = 0;
   private opticLastTickAt = 0;
@@ -101,6 +104,14 @@ export class EffectRunner {
     this.scratchCtx = scratchCtx;
 
     const scratch = this.scratchCtx;
+    // Compact ring buffer (10 frames at ~480x270, pushed every ~60ms) powers delayed False copies.
+    for (let i = 0; i < 10; i++) {
+      const dc = document.createElement('canvas');
+      dc.width = REF_W / 2;
+      dc.height = REF_H / 2;
+      this.delayRing.push(dc);
+    }
+
     this.state = {
       W: REF_W,
       H: REF_H,
@@ -189,6 +200,22 @@ export class EffectRunner {
     }
   }
 
+  private pushDelayFrame(now: number): void {
+    if (now - this.lastDelayPushAt < 60 || this.delayRing.length === 0) return;
+    this.lastDelayPushAt = now;
+    const slot = this.delayRing[this.delayRingHead];
+    const ctx = slot.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, slot.width, slot.height);
+    ctx.drawImage(this.liveCutCanvas, 0, 0, slot.width, slot.height);
+    this.delayRingHead = (this.delayRingHead + 1) % this.delayRing.length;
+    const n = this.delayRing.length;
+    // Pick ~180ms behind (3 slots ago) and ~360ms behind (6 slots ago).
+    const c1 = this.delayRing[(this.delayRingHead - 4 + n) % n];
+    const c2 = this.delayRing[(this.delayRingHead - 7 + n) % n];
+    this.state.delayedCuts = [c1, c2];
+  }
+
   private capturePortalCircle(): void {
     if (this.circleTrail.length < 5) {
       this.state.portalCenter = { ...this.state.hand };
@@ -223,6 +250,7 @@ export class EffectRunner {
     this.updateCutout(source, maskBitmap);
     this.updateAnchors(tracking);
     this.capturePortalCircle();
+    this.pushDelayFrame(performance.now());
     this.prevMaskBounds = tracking?.bodyBounds ?? this.prevMaskBounds;
   }
 
@@ -251,6 +279,14 @@ export class EffectRunner {
 
     this.frozenCutCtx.clearRect(0, 0, REF_W, REF_H);
     this.frozenCutCtx.drawImage(this.liveCutCanvas, 0, 0);
+    // Seed empty delay slots on first fire so manual clicks never show blank side clones.
+    if (!this.state.delayedCuts) {
+      for (const slot of this.delayRing) {
+        const ctx = slot.getContext('2d');
+        ctx?.drawImage(this.liveCutCanvas, 0, 0, slot.width, slot.height);
+      }
+      this.state.delayedCuts = [this.delayRing[0], this.delayRing[1]];
+    }
     this.state.cut = this.liveCutCanvas;
   }
 
@@ -305,6 +341,12 @@ export class EffectRunner {
     }
 
     // Keep face eyes and head direction live throughout firing so Optic beam follows head smoothly.
+    // Also keep delayed live video clones updated for False copies while visible.
+    if (powerId === 'copies' && t < 0.72 && maskBitmap) {
+      this.updateCutout(source, maskBitmap);
+      this.pushDelayFrame(now);
+      this.state.cut = this.liveCutCanvas;
+    }
     if (tracking) {
       if (tracking.eyes) {
         this.state.eyes = { x: tracking.eyes.center.x * REF_W, y: tracking.eyes.center.y * REF_H };
@@ -367,5 +409,10 @@ export class EffectRunner {
     this.frozenCutCanvas.height = 0;
     this.scratchCanvas.width = 0;
     this.scratchCanvas.height = 0;
+    for (const dc of this.delayRing) {
+      dc.width = 0;
+      dc.height = 0;
+    }
+    this.delayRing.length = 0;
   }
 }
