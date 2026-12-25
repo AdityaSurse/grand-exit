@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Grand Exit — Practice</title>
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main class="call" id="call">
+      <div>
+        <div class="stage">
+          <canvas
+            id="cv"
+            width="960"
+            height="540"
+            role="img"
+            aria-label="Mock call showing the power you picked"
+          ></canvas>
+          <span class="tag">You</span>
+          <p class="say" id="say" style="margin:0" hidden></p>
+          <div class="count" id="count" hidden></div>
+          <div class="left" id="left" hidden>
+            <h2>You left the call</h2>
+            <button id="rejoin">Rejoin</button>
+          </div>
+          <button class="ge-fab" id="fab" aria-label="Open Grand Exit" hidden></button>
+        </div>
+        <div class="others" id="mates"></div>
+      </div>
+      <aside id="panel"></aside>
+    </main>
+    <section class="set">
+      <div class="half h">
+        <h2>Heroes</h2>
+        <ul id="hl"></ul>
+      </div>
+      <div class="half v">
+        <h2>Villains</h2>
+        <ul id="vl"></ul>
+      </div>
+    </section>
+    <script type="module" src="/src/practice/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,60 @@
+/* Grand Exit panel. Everything is scoped under .ge, so it can move into a Shadow DOM as is. */
+@font-face{font-family:"Bowlby One";font-weight:400;font-display:swap;src:url(fonts/bowlby-one-400.woff2) format("woff2")}
+@font-face{font-family:"Familjen Grotesk";font-weight:500;font-display:swap;src:url(fonts/familjen-grotesk-500.woff2) format("woff2")}
+@font-face{font-family:"Familjen Grotesk";font-weight:700;font-display:swap;src:url(fonts/familjen-grotesk-700.woff2) format("woff2")}
+.ge{--field:#ffd400;--ink:#14110f;--on:#ffd400;--a:#f0302b;--b:#2447ff;--c:#fff;--d:#14110f;--a-ink:#fff;--b-ink:#fff;--c-ink:#14110f;--d-ink:#ffd400;--dot:rgba(20,17,15,.2);
+ font:500 15px/1.35 "Familjen Grotesk",system-ui,sans-serif;color:var(--ink);background:var(--field);position:relative;overflow:hidden;border-radius:6px 26px 6px 26px;padding:16px;display:flex;flex-direction:column;gap:14px;isolation:isolate}
+.ge.villains{--field:#2c0f45;--ink:#f3e9ff;--on:#1a0729;--a:#7df03a;--b:#6a29a3;--c:#e0218a;--d:#14061f;--a-ink:#1a0729;--b-ink:#fff;--c-ink:#fff;--d-ink:#7df03a;--dot:rgba(125,240,58,.17)}
+.ge *{box-sizing:border-box}
+.ge::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle,var(--dot) 28%,transparent 31%) 0 0/11px 11px;-webkit-mask:linear-gradient(200deg,#000,transparent 46%);mask:linear-gradient(200deg,#000,transparent 46%)}
+.ge button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+.ge button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.ge-top{display:flex;align-items:center;gap:10px}
+.ge-top svg{width:34px;height:34px;flex:none}
+.ge-top b{font:400 20px/1 "Bowlby One","Arial Black",sans-serif;flex:1}
+.ge-top button{width:44px;height:44px;margin:-6px -8px -6px 0;display:grid;place-items:center}
+.ge-top button svg{width:20px;height:20px}
+.ge-sides{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ge-sides button{height:44px;font:400 16px/1 "Bowlby One","Arial Black",sans-serif;transform:skewX(-10deg);box-shadow:inset 0 0 0 3px var(--ink)}
+.ge-sides button>span{display:block;transform:skewX(10deg)}
+.ge-sides button[aria-pressed=true]{background:var(--ink);color:var(--on)}
+.ge-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:0 6px}
+.ge-tile{position:relative;aspect-ratio:1/1.12;transform:skewX(-10deg);transition:transform .16s cubic-bezier(.3,1.6,.5,1)}
+.ge .ge-tile{background:var(--bg);color:var(--fg)}
+.ge-tile>span{position:absolute;inset:0;display:grid;place-items:center;transform:skewX(10deg)}
+.ge-tile svg{width:56%;height:auto}
+.ge-tile kbd{position:absolute;left:11px;top:5px;font:700 13px/1.2 "Familjen Grotesk",sans-serif;transform:skewX(10deg)}
+.ge-tile:nth-child(8n+1),.ge-tile:nth-child(8n+7){--bg:var(--a);--fg:var(--a-ink)}
+.ge-tile:nth-child(8n+2),.ge-tile:nth-child(8n+8){--bg:var(--b);--fg:var(--b-ink)}
+.ge-tile:nth-child(8n+3),.ge-tile:nth-child(8n+5){--bg:var(--c);--fg:var(--c-ink)}
+.ge-tile:nth-child(8n+4),.ge-tile:nth-child(8n+6){--bg:var(--d);--fg:var(--d-ink)}
+.ge-tile:hover{transform:skewX(-10deg) translateY(-3px)}
+.ge-tile[aria-pressed=true]{transform:skewX(-10deg) scale(1.13) rotate(-2deg);z-index:2;box-shadow:0 0 0 4px var(--field),0 0 0 8px var(--ink)}
+.ge-info{min-height:92px;padding-top:4px}
+.ge-info h3{margin:0;font:400 30px/1.05 "Bowlby One","Arial Black",sans-serif;text-wrap:balance}
+.ge-info p{margin:6px 0 0;max-width:36ch}
+.ge-info p+p{margin-top:2px;opacity:.78}
+.ge .ge-go{position:relative;height:60px;background:var(--ink);color:var(--on);font:400 21px/1 "Bowlby One","Arial Black",sans-serif;clip-path:polygon(0 0,100% 6px,calc(100% - 9px) 100%,7px calc(100% - 5px));overflow:hidden}
+.ge-go i{position:absolute;inset:0;background:var(--a);transform:scaleX(var(--p,0));transform-origin:left}
+.ge-go span{position:relative}
+.ge-go:active span{display:inline-block;transform:scale(.96)}
+.ge-go:disabled{cursor:default;color:var(--a-ink)!important}
+.ge.villains .ge-go{background:#7df03a;color:#1a0729}
+.ge.villains .ge-go:disabled{background:#14061f;color:#fff!important}
+.ge.villains .ge-go i{background:#6a29a3}
+.ge-row{display:flex;gap:8px}
+.ge-row button{flex:1;min-height:44px;box-shadow:inset 0 0 0 2px var(--ink);font-weight:700}
+.ge-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;font-weight:600}
+.ge-opt input{appearance:none;margin:0;width:54px;height:28px;flex:none;box-shadow:inset 0 0 0 3px var(--ink);transform:skewX(-10deg);cursor:pointer;position:relative}
+.ge-opt input::after{content:"";position:absolute;inset:6px 30px 6px 6px;background:var(--ink);transition:transform .16s}
+.ge-opt input:checked{background:var(--ink)}
+.ge-opt input:checked::after{background:var(--on);transform:translateX(24px)}
+.ge-opt input:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.ge-wipe{position:absolute;inset:-10% -60%;z-index:5;pointer-events:none;transform:translateX(-110%) skewX(-16deg)}
+.ge-wipe.run{animation:ge-wipe .5s cubic-bezier(.7,0,.3,1)}
+@keyframes ge-wipe{to{transform:translateX(110%) skewX(-16deg)}}
+.ge-fab{width:68px;height:68px;border:0;padding:0;background:none;cursor:grab;filter:drop-shadow(0 4px 10px rgba(0,0,0,.45));touch-action:none}
+.ge-fab svg{width:100%;height:100%;display:block;transition:transform .2s cubic-bezier(.3,1.6,.5,1)}
+.ge-fab:hover svg{transform:rotate(-10deg) scale(1.08)}
+.ge-fab:focus-visible{outline:3px solid #ffd400;outline-offset:3px;border-radius:50%}
+@media(prefers-reduced-motion:reduce){.ge *,.ge-wipe.run,.ge-fab svg{animation:none!important;transition:none!important}}
