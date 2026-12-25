@@ -1548,29 +1548,38 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
 
   cards(c, t, s) {
     const m = mid(s);
-    const g = seg(t, 0.16, 0.5);
-    const fall = seg(t, 0.66, 1);
-    const N = max(60, floor(330 * max(0.4, min(1, s.quality ?? 1))));
+    const g = seg(t, 0.14, 0.56);
+    const fall = seg(t, 0.68, 0.99);
+    const endFade = 1 - seg(t, 0.93, 0.995);
+    const qScale = max(0.4, min(1, s.quality ?? 1));
+    const N = max(72, floor(330 * qScale));
+    const orbitR = max(210, min(280, s.body.w * 0.82));
+
+    // 1. Heavy villain atmosphere: darkened purple-black vignette.
+    fill(c, s, '#12041c', bump(seg(t, 0.08, 0.98)) * 0.44 * endFade);
 
     const lay = (front: boolean): void => {
+      if (endFade <= 0) return;
       for (let i = 0; i < N; i++) {
         const on = seg(g, R(i) * 0.7, R(i) * 0.7 + 0.3);
         if (on <= 0) continue;
-        const a = R(i + 5) * TAU + t * 24 * (0.7 + 0.5 * R(i + 1));
+        const a = R(i + 5) * TAU + t * 22 * (0.7 + 0.5 * R(i + 1));
         if ((sin(a) > 0) !== front) continue;
-        const r = (20 + 240 * R(i + 9)) * (0.4 + 0.6 * on) + 160 * fall * R(i + 3);
+        const r = (20 + orbitR * R(i + 9)) * (0.4 + 0.6 * on) + 170 * fall * R(i + 3);
         const y0 = m.y - 260 + 520 * R(i + 2);
         const x = m.x + cos(a) * r;
         const y =
           y0 +
           sin(a) * 30 +
-          900 * eIn(seg(fall, R(i + 6) * 0.3, 0.7 + R(i + 6) * 0.3)) +
+          960 * eIn(seg(fall, R(i + 6) * 0.3, 0.7 + R(i + 6) * 0.3)) +
           (1 - on) * 300;
+        if (y > s.H + 100) continue;
         c.save();
+        c.globalAlpha = (front ? 1 : 0.82) * endFade;
         c.translate(x, y);
         c.rotate(a * 1.3 + i);
         c.scale(0.35 + 0.65 * abs(cos(a * 2 + i)), 1);
-        c.fillStyle = i % 3 ? '#fff' : '#5b1f8c';
+        c.fillStyle = i % 3 ? (front ? '#fff' : '#d8d2e2') : '#5b1f8c';
         c.fillRect(-27, -38, 54, 76);
         c.fillStyle = i % 3 ? (i % 2 ? '#e0218a' : '#160a22') : '#7df03a';
         c.beginPath();
@@ -1583,8 +1592,22 @@ export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
       }
     };
 
+    // 2. Back cards orbiting BEHIND the person mask.
     lay(false);
-    if (t < 0.64) me(c, s);
+
+    // 3. Person layer hidden completely inside the densest vortex.
+    if (t < 0.66) {
+      me(c, s, (1 - eIn(seg(t, 0.56, 0.66))) * endFade);
+    }
+
+    // Peak impact surge as the vortex fully swallows you.
+    const surge = bump(seg(t, 0.56, 0.7)) * endFade;
+    if (surge > 0) {
+      glow(c, m.x, m.y, 380 * surge, '#e0218a', 0.45 * surge);
+      fill(c, s, '#7df03a', 0.16 * surge);
+    }
+
+    // 4. Front cards whipping IN FRONT of the person mask, then dropping away.
     lay(true);
   },
 
