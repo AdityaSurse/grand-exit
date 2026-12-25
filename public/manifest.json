@@ -22,6 +22,9 @@
     "service_worker": "background.js",
     "type": "module"
   },
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "https://meet.google.com/*"
   ],

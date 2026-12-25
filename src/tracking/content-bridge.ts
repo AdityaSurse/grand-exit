@@ -1,7 +1,10 @@
 /* ISOLATED-world content script for Google Meet.
- * Injects the extension-origin tracker.html iframe (immune to Meet's CSP & Trusted Types),
- * creates a MessageChannel, hands port2 to the iframe and port1 to MAIN-world camera-hook.js.
+ * 1. Injects the extension-origin tracker.html iframe (immune to Meet's CSP & Trusted Types)
+ *    and hands a MessagePort pair to the iframe and MAIN-world camera-hook.js.
+ * 2. Mounts the Grand Exit panel & draggable floating button inside a Shadow DOM.
  */
+
+import { mountMeetPanel } from '../ui/meet-panel';
 
 const TRACKER_IFRAME_ID = 'ge-tracker-iframe';
 
@@ -57,6 +60,7 @@ function mountMeetTrackerBridge(): void {
 
 try {
   mountMeetTrackerBridge();
+  mountMeetPanel();
 } catch {
   // Never interfere with Google Meet.
 }

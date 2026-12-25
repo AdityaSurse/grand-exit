@@ -391,6 +391,6 @@ x-frame-options: SAMEORIGIN
 | **7** | **Effects and Ash snap** | Shared Canvas 2D compositor, particle pool, audio/timing hooks, and complete *Ash snap* vertical slice | **Done** |
 | **8** | **Heroes** | Build all 8 hero powers (`optic`, `portal`, `fade`, `slash`, `strike`, `rings`, `yank`, `blast`) | **Done** |
 | **9** | **Villains** | Build remaining 7 villain powers (`pyre`, `crush`, `copies`, `tide`, `smoke`, `cards`, `blur`) | **Done** |
-| **10** | **Panel in Meet** | Shadow DOM floating panel, power picker (names only), arm toggle, shortcuts, and auto-leave button hook | Planned |
+| **10** | **Panel in Meet** | Shadow DOM floating panel, power picker (names only), arm toggle, shortcuts, and auto-leave button hook | **Done** |
 | **11** | **Onboarding and settings** | First-run walkthrough, Practice Lab polish, sensitivity tuning, keybind customization, and `chrome.storage.local` | Planned |
 | **12** | **Release** | Performance profiling, cross-lighting QA, packaging checks, Chrome Web Store assets, and v1.0 release | Planned |

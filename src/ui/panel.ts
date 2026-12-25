@@ -12,14 +12,20 @@ export interface PanelHandlers {
   close?(): void;
   select?(id: PowerId, side: Side): void;
   leave?(on: boolean): void;
+  /** When false, clicking a tile selects/arms it instead of firing immediately. Default true. */
+  tileFires?: boolean;
+  /** When false, caller manages keyboard shortcuts externally. Default true. */
+  shortcuts?: boolean;
 }
 
 export interface PanelController {
   mode(m: PanelMode): void;
   progress(p: number): void;
   current(): Power;
+  side(): Side;
   flip(to: Side, i?: number): void;
   pick(i: number): void;
+  destroy(): void;
 }
 
 const star = (n: number, r1: number, r2: number): string =>
@@ -132,7 +138,7 @@ export function createPanel(el: HTMLElement, on: PanelHandlers = {}): PanelContr
     if (b.dataset.i !== undefined) {
       if (mode === 'firing' || mode === 'capture') return;
       pick(+b.dataset.i);
-      on.fire?.(cur());
+      if (on.tileFires !== false) on.fire?.(cur());
       return;
     }
     const x = b.dataset.x;
@@ -155,7 +161,7 @@ export function createPanel(el: HTMLElement, on: PanelHandlers = {}): PanelContr
     on.leave?.((e.currentTarget as HTMLInputElement).checked);
   });
 
-  addEventListener('keydown', (e) => {
+  const onKeyDown = (e: KeyboardEvent): void => {
     if (!e.altKey || !e.shiftKey) return;
     const n = /^Digit(\d)$/.exec(e.code)?.[1];
     if (n === '0') {
@@ -173,7 +179,11 @@ export function createPanel(el: HTMLElement, on: PanelHandlers = {}): PanelContr
       return;
     }
     e.preventDefault();
-  });
+  };
+
+  if (on.shortcuts !== false) {
+    addEventListener('keydown', onKeyDown);
+  }
 
   draw();
 
@@ -186,7 +196,13 @@ export function createPanel(el: HTMLElement, on: PanelHandlers = {}): PanelContr
       $('.ge-go').style.setProperty('--p', String(p));
     },
     current: cur,
+    side: () => side,
     flip,
-    pick
+    pick,
+    destroy(): void {
+      if (on.shortcuts !== false) {
+        removeEventListener('keydown', onKeyDown);
+      }
+    }
   };
 }
