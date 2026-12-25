@@ -74,6 +74,9 @@ export class EffectRunner {
   private fpsSampleStart = 0;
   private measuredFps = 30;
   private readonly circleTrail: Array<{ t: number; x: number; y: number }> = [];
+  private opticBurnStartedAt: number | null = null;
+  private opticLensHoldMs = 0;
+  private opticLastTickAt = 0;
 
   constructor() {
     this.liveCutCanvas = document.createElement('canvas');
@@ -143,6 +146,17 @@ export class EffectRunner {
         x: tracking.eyes.center.x * REF_W,
         y: tracking.eyes.center.y * REF_H
       };
+      this.state.leftEye = {
+        x: tracking.eyes.left.x * REF_W,
+        y: tracking.eyes.left.y * REF_H
+      };
+      this.state.rightEye = {
+        x: tracking.eyes.right.x * REF_W,
+        y: tracking.eyes.right.y * REF_H
+      };
+    }
+    if (tracking.headDirection) {
+      this.state.headDirection = tracking.headDirection;
     }
 
     if (tracking.bodyBounds) {
@@ -224,6 +238,10 @@ export class EffectRunner {
     this.stamp++;
     this.state.stamp = this.stamp;
     this.state._ash = 0;
+    this.opticBurnStartedAt = null;
+    this.opticLensHoldMs = 0;
+    this.opticLastTickAt = performance.now();
+    this.state.opticBurn = 0;
     this.cutoutFrozen = false;
     this.lastFireAt = performance.now();
 
@@ -286,6 +304,40 @@ export class EffectRunner {
       this.state.cut = this.frozenCutCanvas;
     }
 
+    // Keep face eyes and head direction live throughout firing so Optic beam follows head smoothly.
+    if (tracking) {
+      if (tracking.eyes) {
+        this.state.eyes = { x: tracking.eyes.center.x * REF_W, y: tracking.eyes.center.y * REF_H };
+        this.state.leftEye = { x: tracking.eyes.left.x * REF_W, y: tracking.eyes.left.y * REF_H };
+        this.state.rightEye = { x: tracking.eyes.right.x * REF_W, y: tracking.eyes.right.y * REF_H };
+      }
+      if (tracking.headDirection) {
+        this.state.headDirection = tracking.headDirection;
+      }
+    }
+
+    // Track looking-at-lens latch for Optic burn: only burn white when looking at the camera lens.
+    if (powerId === 'optic' && this.state.headDirection) {
+      const dt = Math.max(0, Math.min(120, now - this.opticLastTickAt));
+      this.opticLastTickAt = now;
+      if (this.opticBurnStartedAt === null) {
+        const lookingAtLens =
+          Math.abs(this.state.headDirection.yaw) <= 13 &&
+          Math.abs(this.state.headDirection.pitch) <= 13;
+        if (lookingAtLens && t >= 0.28) {
+          this.opticLensHoldMs += dt;
+          if (this.opticLensHoldMs >= 160) {
+            this.opticBurnStartedAt = now;
+          }
+        } else {
+          this.opticLensHoldMs = Math.max(0, this.opticLensHoldMs - dt * 0.6);
+        }
+        this.state.opticBurn = 0;
+      } else {
+        this.state.opticBurn = Math.min(1, (now - this.opticBurnStartedAt) / 850);
+      }
+    }
+
     ctx.save();
     ctx.scale(outWidth / REF_W, outHeight / REF_H);
     EFFECTS[powerId](ctx, Math.max(0, Math.min(1, t)), this.state);
@@ -302,6 +354,10 @@ export class EffectRunner {
 
   isCutoutFrozen(): boolean {
     return this.cutoutFrozen;
+  }
+
+  hasOpticBurnStarted(): boolean {
+    return this.opticBurnStartedAt !== null;
   }
 
   dispose(): void {

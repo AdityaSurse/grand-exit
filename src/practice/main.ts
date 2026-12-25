@@ -731,7 +731,11 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
               height,
               latestTracking?.timing.fps
             );
-            if (snap.firingProgress > 0.34) say('');
+            if (snap.powerId === 'optic' && snap.firingProgress > 0.32 && !effectRunner.hasOpticBurnStarted()) {
+              say('Look into the lens to burn the frame');
+            } else if (snap.firingProgress > 0.34) {
+              say('');
+            }
             if (snap.firingProgress > 0.62) shock(true);
           } else {
             roomVanisher.vanish(

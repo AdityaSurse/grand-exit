@@ -55,6 +55,12 @@ export interface EffectState {
   /** Optional center/radius of the drawn circle for Spark portal (in effect coordinates). */
   portalCenter?: Anchor;
   portalRadius?: number;
+  /** Optional live face eye anchors & head direction for Optic burn. */
+  leftEye?: Anchor;
+  rightEye?: Anchor;
+  headDirection?: { yaw: number; pitch: number; roll: number } | null;
+  /** Latched white-burn progress [0..1] when user looks into the lens during Optic burn. */
+  opticBurn?: number;
   /** Optional quality scale [0.4..1]. Drops below 1 when FPS < 24 to simplify particles. */
   quality?: number;
   tmp(): CanvasRenderingContext2D;
@@ -207,63 +213,143 @@ const mid = (s: EffectState): Anchor => ({
 
 export const EFFECTS: Readonly<Record<PowerId, EffectFn>> = {
   optic(c, t, s) {
-    const ch = seg(t, 0.12, 0.3);
-    const f = seg(t, 0.3, 0.62);
-    const wh = seg(t, 0.55, 0.68);
-    const out = seg(t, 0.72, 1);
+    const ch = seg(t, 0.1, 0.3);
+    const f = seg(t, 0.24, 0.62);
+    const hasLiveHead = s.headDirection !== undefined && s.headDirection !== null;
+    // Live mode burns white ONLY when the user looks at the lens (driven by s.opticBurn).
+    // Demo mode keeps the original timed burn at t = 0.55..0.68.
+    const wh = hasLiveHead
+      ? cl(s.opticBurn ?? 0)
+      : seg(t, 0.55, 0.68);
+    const out = hasLiveHead
+      ? seg(s.opticBurn ?? 0, 0.55, 1)
+      : seg(t, 0.72, 1);
+    const endClean = seg(t, 0.96, 1);
     const e = s.eyes;
+    const eyeL = s.leftEye ?? { x: e.x - 18, y: e.y };
+    const eyeR = s.rightEye ?? { x: e.x + 18, y: e.y };
+    const qScale = max(0.4, min(1, s.quality ?? 1));
 
-    if (wh < 1) me(c, s);
-    if (ch > 0 && wh < 1) {
-      glow(c, e.x, e.y, 120 * ch + 20 * sin(t * 90), '#ff2a1a');
-    }
-    if (f > 0 && wh < 1) {
+    // Direction vector follows live head yaw/pitch when available, else original sweep.
+    let dirX: number;
+    let dirY: number;
+    let beamLen = s.W * 1.15;
+    let lensFocus = 0;
+
+    if (hasLiveHead && s.headDirection) {
+      const deg = PI / 180;
+      const yawRad = s.headDirection.yaw * deg;
+      const pitchRad = s.headDirection.pitch * deg;
+      const rawX = sin(yawRad);
+      const rawY = -sin(pitchRad);
+      const mag = hypot(rawX, rawY);
+      // Small gaze angle = aiming directly at the camera lens -> widen flare!
+      lensFocus = 1 - cl(hypot(s.headDirection.yaw, s.headDirection.pitch) / 18);
+      if (mag > 0.04) {
+        dirX = rawX / mag;
+        dirY = rawY / mag;
+        beamLen = s.W * (0.45 + 0.7 * cl(mag * 2.2));
+      } else {
+        dirX = 0;
+        dirY = 0;
+        beamLen = 40;
+      }
+    } else {
       const a = -0.5 + eIO(f) * 1.35;
-      const L = s.W * 1.2;
-      const w = 13 + 70 * eIn(f);
-      const x1 = e.x + cos(a) * L * (1 - f * 0.4);
-      const y1 = e.y + sin(a) * L * (1 - f * 0.4);
+      dirX = cos(a);
+      dirY = sin(a);
+      beamLen = s.W * 1.2 * (1 - f * 0.4);
+    }
+
+    const burnAlpha = hasLiveHead ? seg(wh, 0.25, 0.65) : wh;
+    const personGone = burnAlpha >= 1 || endClean >= 1;
+
+    // 1. Back depth layer: ambient red bounce glow BEHIND the person mask.
+    if (ch > 0 && !personGone) {
+      glow(c, e.x, e.y, 260 * ch, '#ff220e', 0.34 * (1 - burnAlpha));
+    }
+
+    // 2. Person layer with subtle warm red cheek/shoulder rim light.
+    if (!personGone) {
+      me(c, s, 1 - eIn(burnAlpha));
+      if (ch > 0) {
+        const rim = tint(s, '#ff3a1f', 0.28 * ch).canvas;
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = 0.55 * (1 - burnAlpha);
+        c.drawImage(rim, 0, 0);
+        c.restore();
+      }
+    }
+
+    // 3. Front depth layer: twin eye charge + head-tracked optic beam + sparks.
+    if (ch > 0 && !personGone) {
+      const pulse = 18 * sin(t * 90);
+      glow(c, eyeL.x, eyeL.y, 82 * ch + pulse * 0.5, '#ff2a1a', 1 - burnAlpha);
+      glow(c, eyeR.x, eyeR.y, 82 * ch + pulse * 0.5, '#ff2a1a', 1 - burnAlpha);
+      glow(c, e.x, e.y, 120 * ch + pulse, '#ff2a1a', 0.85 * (1 - burnAlpha));
+    }
+
+    if (f > 0 && !personGone) {
+      const w = 13 + 58 * eIn(f) + 52 * lensFocus;
+      const x1 = e.x + dirX * beamLen;
+      const y1 = e.y + dirY * beamLen;
+      const nx = -dirY;
+      const ny = dirX;
 
       c.save();
       c.lineCap = 'round';
       c.globalCompositeOperation = 'lighter';
-      const layers: readonly [number, string][] = [
-        [3.2, 'rgba(255,30,10,.28)'],
-        [1.7, 'rgba(255,60,30,.7)'],
-        [0.7, '#fff2e0']
-      ];
-      for (const [k, col] of layers) {
-        c.fillStyle = col;
-        const nx = -sin(a);
-        const ny = cos(a);
-        const h = 5 * k;
-        const H = w * k;
-        c.beginPath();
-        c.moveTo(e.x + nx * h, e.y + ny * h);
-        c.lineTo(x1 + nx * H, y1 + ny * H);
-        c.lineTo(x1 - nx * H, y1 - ny * H);
-        c.lineTo(e.x - nx * h, e.y - ny * h);
-        c.fill();
+
+      if (lensFocus > 0.55 && hasLiveHead) {
+        // Looking straight at the lens: blazing concentric lens flare burst!
+        glow(c, eyeL.x, eyeL.y, 180 + 160 * lensFocus, '#ff3b1f', 0.95);
+        glow(c, eyeR.x, eyeR.y, 180 + 160 * lensFocus, '#ff3b1f', 0.95);
+        glow(c, e.x, e.y, 260 + 260 * lensFocus, '#fff2e0', 0.85 * lensFocus);
+      } else {
+        const layers: readonly [number, string][] = [
+          [3.2, 'rgba(255,30,10,.28)'],
+          [1.7, 'rgba(255,60,30,.7)'],
+          [0.7, '#fff2e0']
+        ];
+        for (const [k, col] of layers) {
+          c.fillStyle = col;
+          const h = 4.5 * k;
+          const H = w * k;
+          for (const eye of [eyeL, eyeR]) {
+            c.beginPath();
+            c.moveTo(eye.x + nx * h, eye.y + ny * h);
+            c.lineTo(x1 + nx * H, y1 + ny * H);
+            c.lineTo(x1 - nx * H, y1 - ny * H);
+            c.lineTo(eye.x - nx * h, eye.y - ny * h);
+            c.fill();
+          }
+        }
       }
       c.restore();
 
-      for (let i = 0; i < 26; i++) {
-        const k = R(i) * L * 0.8;
+      const sparkCount = max(8, floor(26 * qScale));
+      for (let i = 0; i < sparkCount; i++) {
+        const k = R(i) * beamLen * 0.82;
         const q = (t * 9 + R(i + 9)) % 1;
         c.fillStyle = i % 2 ? '#ffb199' : '#ff4a2e';
-        c.globalAlpha = 1 - q;
+        c.globalAlpha = (1 - q) * (1 - burnAlpha);
         disc(
           c,
-          e.x + cos(a) * k + (R(i + 3) - 0.5) * 120 * q,
-          e.y + sin(a) * k + (R(i + 5) - 0.5) * 140 * q,
+          e.x + dirX * k + (R(i + 3) - 0.5) * 120 * q,
+          e.y + dirY * k + (R(i + 5) - 0.5) * 140 * q,
           3.5
         );
       }
       c.globalAlpha = 1;
     }
-    if (wh > 0) {
-      glow(c, e.x, e.y, s.W * 1.1 * wh, '#ff5a3a', 1 - out);
-      fill(c, s, '#fff', wh * (1 - eOut(out)));
+
+    // 4. White burn-out reveals empty room cleanly with zero leftover pixels.
+    if (wh > 0 && endClean < 1) {
+      const glowAlpha = (1 - out) * (1 - endClean);
+      const whiteAlpha = (hasLiveHead ? bump(wh) : wh * (1 - eOut(out))) * (1 - endClean);
+      glow(c, e.x, e.y, s.W * 1.1 * wh, '#ff5a3a', glowAlpha);
+      fill(c, s, '#fff', whiteAlpha);
     }
   },
 
