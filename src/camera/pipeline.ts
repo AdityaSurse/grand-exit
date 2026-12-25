@@ -21,8 +21,15 @@ export interface PipelineStats {
 export interface PipelineOptions {
   /** Output canvas capture frame rate. Defaults to 30. */
   fps?: number;
-  /** Optional watermark override. Defaults to small "GE" badge. */
+  /** Optional watermark/overlay callback. Defaults to small "GE" badge. */
   drawOverlay?: (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
+  /** Optional per-frame hook fired for every incoming frame before release (for async tracking). */
+  onFrame?: (
+    source: VideoFrame | HTMLVideoElement,
+    width: number,
+    height: number,
+    timestampMs: number
+  ) => void;
   /** Optional diagnostics callback for the practice page. */
   onStats?: (stats: PipelineStats) => void;
 }
@@ -133,6 +140,7 @@ function getInitialSize(rawTrack: MediaStreamTrack): [number, number] {
 function startProcessorPump(
   ctrl: PipelineController,
   drawOverlay: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
+  onFrame?: PipelineOptions['onFrame'],
   onStats?: (stats: PipelineStats) => void
 ): () => void {
   const Processor = getProcessorCtor();
@@ -154,6 +162,7 @@ function startProcessorPump(
             const fw = frame.displayWidth || frame.codedWidth || ctrl.width;
             const fh = frame.displayHeight || frame.codedHeight || ctrl.height;
             syncCanvasSize(ctrl, fw, fh);
+            onFrame?.(frame, ctrl.width, ctrl.height, performance.now());
             ctrl.ctx.drawImage(frame, 0, 0, ctrl.width, ctrl.height);
             drawOverlay(ctrl.ctx, ctrl.width, ctrl.height);
             ctrl.frames++;
@@ -185,6 +194,7 @@ function startVideoTimerPump(
   ctrl: PipelineController,
   fps: number,
   drawOverlay: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
+  onFrame?: PipelineOptions['onFrame'],
   onStats?: (stats: PipelineStats) => void
 ): () => void {
   const video = document.createElement('video');
@@ -208,6 +218,7 @@ function startVideoTimerPump(
       const vw = video.videoWidth || ctrl.width;
       const vh = video.videoHeight || ctrl.height;
       syncCanvasSize(ctrl, vw, vh);
+      onFrame?.(video, ctrl.width, ctrl.height, performance.now());
       ctrl.ctx.drawImage(video, 0, 0, ctrl.width, ctrl.height);
       drawOverlay(ctrl.ctx, ctrl.width, ctrl.height);
       ctrl.frames++;
@@ -426,10 +437,16 @@ export function wrapVideoStream(
 
     try {
       ctrl.driver = 'processor';
-      ctrl.stopPump = startProcessorPump(ctrl, drawOverlay, options.onStats);
+      ctrl.stopPump = startProcessorPump(ctrl, drawOverlay, options.onFrame, options.onStats);
     } catch {
       ctrl.driver = 'video-timer';
-      ctrl.stopPump = startVideoTimerPump(ctrl, fps, drawOverlay, options.onStats);
+      ctrl.stopPump = startVideoTimerPump(
+        ctrl,
+        fps,
+        drawOverlay,
+        options.onFrame,
+        options.onStats
+      );
     }
 
     attachTrackProxy(canvasTrack, ctrl);

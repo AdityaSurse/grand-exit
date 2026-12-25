@@ -13,6 +13,8 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
 .cam-bar button[aria-pressed=true]{background:#ffd400;color:#14110f;border-color:#ffd400}
 .cam-bar [hidden]{display:none}
 .cam-stats{color:#c9cad1;font-variant-numeric:tabular-nums;margin-left:auto}
+.cam-chk{display:inline-flex;align-items:center;gap:5px;color:#e5e6ec;font-weight:600;cursor:pointer;user-select:none}
+.cam-chk input{accent-color:#ffd400;margin:0;cursor:pointer}
 .cam-err{color:#ff8a80;font-weight:600}
 .tag{position:absolute;left:14px;bottom:12px;font-weight:600;background:rgba(20,17,15,.72);padding:3px 10px;border-radius:6px;font-size:14px}
 .say{position:absolute;left:50%;top:18px;translate:-50% 0;background:#14110f;color:#ffd400;font-weight:700;padding:9px 18px;transform:skewX(-10deg);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}

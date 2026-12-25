@@ -12,6 +12,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         practice: resolve(__dirname, 'practice.html'),
+        tracker: resolve(__dirname, 'tracker.html'),
         background: resolve(__dirname, 'src/extension/service-worker.ts')
       },
       output: {

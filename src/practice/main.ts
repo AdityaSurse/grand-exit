@@ -2,6 +2,12 @@ import '../ui/panel.css';
 import './practice.css';
 
 import { wrapVideoStream, type PipelineStats, type WrappedStream } from '../camera';
+import {
+  createTrackerBridge,
+  drawDebugOverlay,
+  type TrackerBridge,
+  type TrackingResult
+} from '../tracking';
 import { EFFECTS, type EffectState } from '../effects/effects';
 import { POWERS, powerSvg, type Power, type PowerId, type Side } from '../effects/powers';
 import { loadBundledFonts } from '../ui/fonts';
@@ -322,19 +328,83 @@ const camToggle = $<HTMLButtonElement>('cam-toggle');
 const camSelect = $<HTMLSelectElement>('cam-select');
 const camMute = $<HTMLButtonElement>('cam-mute');
 const camStop = $<HTMLButtonElement>('cam-stop');
+const dbgWrap = $('dbg-wrap');
+const maskWrap = $('mask-wrap');
+const hudWrap = $('hud-wrap');
+const dbgLandmarks = $<HTMLInputElement>('dbg-landmarks');
+const dbgMask = $<HTMLInputElement>('dbg-mask');
+const dbgHud = $<HTMLInputElement>('dbg-hud');
 const camStats = $('cam-stats');
 const camErr = $('cam-err');
 
 let webcamMode = false;
 let activeWrapped: WrappedStream | null = null;
+let trackerBridge: TrackerBridge | null = null;
+let latestTracking: TrackingResult | null = null;
+let latestMask: ImageBitmap | null = null;
+let trackerStatus = 'loading';
 let lastStatsUpdate = 0;
 
-const formatStats = (st: PipelineStats): string =>
-  `${st.driver} · ${st.width}×${st.height} · ${st.frames} frames`;
+const formatStats = (st: PipelineStats): string => {
+  const trk = latestTracking ? `${latestTracking.timing.fps.toFixed(1)} trk` : trackerStatus;
+  return `${st.driver} · ${st.width}×${st.height} · ${st.frames}f · ${trk}`;
+};
 
 const showCamError = (msg: string): void => {
   camErr.hidden = !msg;
   camErr.textContent = msg;
+};
+
+const setDebugControlsVisible = (show: boolean): void => {
+  dbgWrap.hidden = !show;
+  maskWrap.hidden = !show;
+  hudWrap.hidden = !show;
+};
+
+const disposeTracker = (): void => {
+  trackerBridge?.dispose();
+  trackerBridge = null;
+  latestTracking = null;
+  latestMask?.close();
+  latestMask = null;
+  trackerStatus = 'off';
+};
+
+const ensureTracker = (): TrackerBridge => {
+  if (trackerBridge) return trackerBridge;
+  trackerStatus = 'loading models…';
+  const iframeUrl =
+    typeof chrome !== 'undefined' && chrome.runtime?.getURL
+      ? chrome.runtime.getURL('tracker.html')
+      : './tracker.html';
+
+  trackerBridge = createTrackerBridge({
+    iframeUrl,
+    config: {
+      maxInputWidth: 512,
+      alternateFrames: true,
+      enableMask: true,
+      maskFeatherPx: 1.5,
+      maskAlpha: 0.45
+    },
+    onReady: (delegates, initMs) => {
+      trackerStatus = `ready (${delegates.hand}/${delegates.face}/${delegates.segmenter}, ${Math.round(initMs)}ms)`;
+      const st = activeWrapped?.getStats();
+      if (st) camStats.textContent = formatStats(st);
+    },
+    onResult: (result, maskBitmap) => {
+      latestTracking = result;
+      if (maskBitmap) {
+        latestMask?.close();
+        latestMask = maskBitmap;
+      }
+    },
+    onError: (msg) => {
+      trackerStatus = 'error';
+      showCamError(`Tracking: ${msg}`);
+    }
+  });
+  return trackerBridge;
 };
 
 const syncDeviceList = async (activeDeviceId?: string): Promise<void> => {
@@ -370,7 +440,9 @@ const stopWebcam = (): void => {
   camMute.textContent = 'Mute video';
   camMute.setAttribute('aria-pressed', 'false');
   camStop.hidden = true;
+  setDebugControlsVisible(false);
   camStats.hidden = true;
+  disposeTracker();
   say('');
   still();
 };
@@ -395,17 +467,28 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
   }
 
   try {
-    const videoConstraint: MediaTrackConstraints | boolean = deviceId
-      ? { deviceId: { exact: deviceId } }
-      : true;
+    const videoConstraint: MediaTrackConstraints = deviceId
+      ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      : { width: { ideal: 1280 }, height: { ideal: 720 } };
     const raw = await navigator.mediaDevices.getUserMedia({
       video: videoConstraint,
       audio: false
     });
 
+    const bridge = ensureTracker();
     lastStatsUpdate = 0;
     const wrapped = wrapVideoStream(raw, {
       fps: 30,
+      onFrame: (source, width, height, timestampMs) => {
+        bridge.submitFrame(source, timestampMs, width, height);
+      },
+      drawOverlay: (ctx, width, height) => {
+        drawDebugOverlay(ctx, width, height, latestTracking, latestMask, {
+          showMask: dbgMask.checked,
+          showLandmarks: dbgLandmarks.checked,
+          showHud: dbgHud.checked
+        });
+      },
       onStats: (st) => {
         const now = performance.now();
         if (now - lastStatsUpdate < 120 && st.active) return;
@@ -427,6 +510,7 @@ const startWebcam = async (deviceId?: string): Promise<void> => {
     camMute.textContent = 'Mute video';
     camMute.setAttribute('aria-pressed', 'false');
     camStop.hidden = false;
+    setDebugControlsVisible(true);
     camStats.hidden = false;
 
     const initialStats = wrapped.getStats();
@@ -470,6 +554,7 @@ window.addEventListener('beforeunload', () => {
     activeWrapped.stream.getTracks().forEach((t) => t.stop());
     activeWrapped = null;
   }
+  disposeTracker();
 });
 
 still();

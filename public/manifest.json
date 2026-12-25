@@ -35,16 +35,29 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "tracker-bridge.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "web_accessible_resources": [
     {
       "resources": [
         "fonts/*",
-        "icons/*"
+        "icons/*",
+        "tracker.html",
+        "assets/*",
+        "wasm/*",
+        "models/*"
       ],
       "matches": [
         "https://meet.google.com/*"

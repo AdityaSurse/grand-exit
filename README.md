@@ -341,8 +341,28 @@ Planned default shortcuts (active when Google Meet or the Practice Lab is focuse
 - **100% On-Device Inference:** Webcam frames, facial landmarks, hand skeletons, and segmentation masks are processed strictly inside your browser tab.
 - **No Backend, No Uploads, No Telemetry:** There are no servers, no analytics scripts, no crash-report uploads, and no network calls made by the extension at runtime.
 - **Ephemeral Video & Plate Data:** Video frames are never recorded or persisted. The clean-room reference frame lives in tab memory only and is cleared when the tab closes.
-- **Minimal MV3 Permissions:** Host access is restricted to `https://meet.google.com/*` plus extension-owned pages (`practice`, `onboarding`, `settings`). Settings use `chrome.storage.local` only.
+- **Minimal MV3 Permissions:** Host access is restricted to `https://meet.google.com/*` plus extension-owned pages (`practice`, `tracker`, `onboarding`, `settings`). Settings use `chrome.storage.local` only.
 - **No Remote Code:** All WASM binaries, ML models, and fonts are bundled inside the extension package to adhere strictly to Manifest V3 content security rules (only `wasm-unsafe-eval` is used for local MediaPipe execution).
+
+### CSP & Trusted Types Spike (Google Meet)
+
+Live response headers inspected from `https://meet.google.com/` confirm:
+
+```http
+content-security-policy: require-trusted-types-for 'script';report-uri /_/MeetingsUi/cspreport
+content-security-policy: script-src 'nonce-...' 'unsafe-inline' 'unsafe-eval' 'strict-dynamic' https: http:;object-src 'none';base-uri 'self';report-uri /_/MeetingsUi/cspreport
+cross-origin-opener-policy: same-origin-allow-popups
+x-frame-options: SAMEORIGIN
+```
+
+- **Why direct MAIN-world MediaPipe fails:** Meet enforces both `require-trusted-types-for 'script'` and a nonce-gated `'strict-dynamic'` `script-src`, which blocks MediaPipe's dynamic WASM loader (`<script src=".../vision_wasm_internal.js">`) inside Meet's page world.
+- **What worked (chosen architecture):**
+  1. The ISOLATED-world content script (`tracker-bridge.js`) injects a hidden extension-origin iframe (`chrome-extension://<id>/tracker.html`, exposed via `web_accessible_resources` for `https://meet.google.com/*` only).
+  2. Meet does **not** restrict `frame-src` or set `COEP: require-corp`, and `x-frame-options: SAMEORIGIN` only restricts framing *Meet*, not embedding an extension iframe.
+  3. Inside `tracker.html`, MediaPipe runs under the extension's own CSP (`script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`) with full WebGL2 GPU delegate support (automatic CPU fallback) and zero Trusted Types interference.
+  4. `tracker-bridge.js` creates a `MessageChannel`, sending `port2` to `tracker.html` and `port1` to MAIN-world `camera-hook.js`, so downscaled `ImageBitmap` video frames and feathered mask `ImageBitmap`s transfer zero-copy with 1-in-flight backpressure—never hopping through the isolated content script or blocking the 720p output stream.
+- **Fallback alternatives considered:** An MV3 Offscreen Document (`chrome.offscreen`) avoids page DOM injection, but `chrome.runtime` messaging JSON-serializes payloads and cannot transfer `ImageBitmap` zero-copy.
+- **Live verification note:** Header inspection verified Meet's exact policies; manual confirmation in a live Meet call is available by inspecting `window.__geTrackerState()` in DevTools once loaded unpacked.
 
 ---
 
@@ -363,9 +383,9 @@ Planned default shortcuts (active when Google Meet or the Practice Lab is focuse
 | Phase | Milestone | Deliverable Summary | Status |
 | :---: | :--- | :--- | :---: |
 | **1** | **README** | Project pitch, 16-power spec, colorful Mermaid diagrams, folder architecture, privacy model, and roadmap | **Done** |
-| **2** | **Scaffold and UI kit** | Vite + TypeScript MV3 setup, local asset pipeline (WASM/models/fonts), and `ui-kit/` design reference | Planned |
-| **3** | **Camera swap** | Page-world `getUserMedia` bridge feeding a processed `Canvas` `MediaStream` into Google Meet | Planned |
-| **4** | **Tracking** | Local `@mediapipe/tasks-vision` integration for hands, face, and person segmentation with smoothing | Planned |
+| **2** | **Scaffold and UI kit** | Vite + TypeScript MV3 setup, local asset pipeline (WASM/models/fonts), and `ui-kit/` design reference | **Done** |
+| **3** | **Camera swap** | Page-world `getUserMedia` bridge feeding a processed `Canvas` `MediaStream` into Google Meet | **Done** |
+| **4** | **Tracking** | Local `@mediapipe/tasks-vision` integration for hands, face, and person segmentation with smoothing | **Done** |
 | **5** | **Clean room and vanish** | Empty-chair background plate capture, feathering mask, vanish state, and reappear transition | Planned |
 | **6** | **Gesture engine** | Pose & motion recognizers, hold-to-charge meter, debouncing, cooldowns, and state machine | Planned |
 | **7** | **Effects and Ash snap** | Shared Canvas 2D compositor, particle pool, audio/timing hooks, and complete *Ash snap* vertical slice | Planned |
